@@ -103,11 +103,9 @@ func (o *dobj) free(f *frame) {
 	}
 }
 
-// freeObjs lets go of the objects a, charged to own, and of their slots.
+// freeObjs lets go of the objects a, charged to own, and of their slots (nil,
+// not allocated, holds none: nothing is credited).
 func freeObjs(f *frame, own *frame, a []*dobj) {
-	if a == nil {
-		return
-	}
 	for _, o := range a {
 		o.free(f)
 	}
@@ -363,10 +361,15 @@ func (c *compiler) daArrayCons(n *syntax.ArrayCons, tv sema.TV) (*ex, error) {
 }
 
 // daShape is the shape of the array of derived type x, for SIZE, LBOUND,
-// UBOUND and SHAPE: an array of no elements of the right bounds.
+// UBOUND and SHAPE: an array of no elements of the right bounds. The lower
+// bound of an empty array is 1 (F2018 16.9.109), whatever it was declared.
 func daShape(x *ex) gaFn {
 	da, lb := x.da, x.dlb
 	return func(f *frame) *garr {
-		return &garr{et: kInt, lb: []int64{lb(f)}, ext: []int{len(da(f))}}
+		n, l := len(da(f)), int64(1)
+		if n > 0 {
+			l = lb(f)
+		}
+		return &garr{et: kInt, lb: []int64{l}, ext: []int{n}}
 	}
 }
