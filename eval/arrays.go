@@ -935,6 +935,10 @@ func (c *compiler) arrayCons(n *syntax.ArrayCons, tv sema.TV) (*ex, error) {
 		return c.strArrayCons(n, tv)
 	case sema.Complex:
 		return c.cplxArrayCons(n, tv)
+	case sema.Derived:
+		if tv.Type.Der != nil {
+			return c.daArrayCons(n, tv)
+		}
 	}
 	et, ok := classOf(tv.Type)
 	if !ok {

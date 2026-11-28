@@ -26,11 +26,15 @@ type cv struct {
 	s string
 	g *garr
 	d *dobj
+	// an array component of derived type (dacomps.go): its objects, nil when
+	// it is allocatable and not allocated, and its lower bound
+	da  []*dobj
+	dlb int64
 }
 
 type dcomp struct {
 	name  string
-	k     kind // kInt, kReal, kLog, kStr, kD or kGA
+	k     kind // kInt, kReal, kLog, kStr, kD, kGA or kDA
 	kd    int
 	ksz   int  // the kind parameter for output (4, 8, ...)
 	et    kind // the class of the elements of an array component
@@ -168,7 +172,9 @@ func (c *compiler) dtypeOf(at syntax.Node, sd *sema.DerivedType) (*dtype, error)
 			}
 			dc.dt, dc.k = sub, kD
 			if sc.Rank != 0 {
-				return nil, c.errf(td, "array components of derived type are not supported yet")
+				if err := c.daComp(td, sc, dc); err != nil {
+					return nil, err
+				}
 			}
 		} else {
 			k, ok := classOf(sc.Type)
@@ -181,7 +187,7 @@ func (c *compiler) dtypeOf(at syntax.Node, sd *sema.DerivedType) (*dtype, error)
 				return nil, c.errf(td, "component %s of type %s is not supported", sc.Name, sc.Type)
 			}
 		}
-		if sc.Rank != 0 {
+		if sc.Rank != 0 && dc.k != kDA {
 			if sc.Rank > MaxRank || dc.k == kStr || dc.k == kD {
 				return nil, c.errf(td, "array component %s is not supported", sc.Name)
 			}
@@ -277,6 +283,10 @@ func (t *dtype) newObj(f *frame, own *frame) *dobj {
 			if !dc.alloc {
 				o.v[i].g = f.bud.retain(f, own, newGarr(f, dc.et, dc.kd, append([]int64(nil), dc.lb...), append([]int(nil), dc.ext...)))
 			}
+		case kDA:
+			if !dc.alloc {
+				o.v[i].da, o.v[i].dlb = newObjs(f, dc.dt, own, dc.ext[0]), dc.lb[0]
+			}
 		}
 		if dc.def != nil {
 			d := dc.def(f)
@@ -306,6 +316,13 @@ func (o *dobj) becomeOut(f *frame) {
 		case dc.k == kGA && dc.alloc:
 			f.bud.release(f, o.v[i].g)
 			o.v[i].g = nil
+		case dc.k == kDA && dc.alloc:
+			freeObjs(f, o.own, o.v[i].da)
+			o.v[i].da = nil
+		case dc.k == kDA:
+			for _, e := range o.v[i].da {
+				e.becomeOut(f)
+			}
 		}
 		if dc.def == nil {
 			continue
@@ -337,6 +354,16 @@ func (o *dobj) assign(f *frame, src *dobj) {
 				f.bud.peek(f, garrBytes(src.v[i].g.size()))
 				o.v[i].g = f.bud.retain(f, o.own, src.v[i].g.clone()) // charged to the destination's owner
 			}
+		case kDA:
+			if dc.alloc {
+				// deallocated, then allocated with the value's bounds (F2018
+				// 10.2.1.3 p13); the copy is made first: src may hold o
+				na := copyObjs(f, dc.dt, o.own, src.v[i].da)
+				freeObjs(f, o.own, o.v[i].da)
+				o.v[i].da, o.v[i].dlb = na, src.v[i].dlb
+			} else {
+				assignObjs(f, dc.dt, o.v[i].da, src.v[i].da)
+			}
 		default:
 			o.v[i] = src.v[i]
 		}
@@ -366,6 +393,10 @@ func (o *dobj) vals(f *frame, l []rt.Val) []rt.Val {
 		case kGA:
 			if v.g != nil {
 				l = printVals(f, l, v.g, dc.ksz)
+			}
+		case kDA:
+			for _, e := range v.da {
+				l = e.vals(f, l)
 			}
 		}
 	}
@@ -451,8 +482,10 @@ func (c *compiler) daIdent(id *syntax.Ident, s *sym) (*ex, error) {
 	if err != nil {
 		return nil, err
 	}
-	slot := s.slot
-	return &ex{k: kDA, slot: -1, dt: s.dt, rank: 1, v: s, da: func(f *frame) []*dobj { return f.at(h).das[slot] }}, nil
+	slot, lb := s.slot, s.dlb
+	return &ex{k: kDA, slot: -1, dt: s.dt, rank: 1, v: s,
+		da:  func(f *frame) []*dobj { return f.at(h).das[slot] },
+		dlb: func(*frame) int64 { return lb }}, nil
 }
 
 // daElement compiles pts(i): an element of an array of derived type, a live
@@ -462,25 +495,7 @@ func (c *compiler) daElement(n *syntax.Index, id *syntax.Ident, s *sym) (*ex, er
 	if err != nil {
 		return nil, err
 	}
-	if len(n.Args) != 1 || n.Args[0].Value == nil || n.Args[0].Keyword != "" {
-		return nil, c.errf(n, "an element of %s takes one subscript (sections of arrays of derived type are not supported yet)", id.Name)
-	}
-	if _, trip := n.Args[0].Value.(*syntax.Triplet); trip {
-		return nil, c.errf(n, "sections of arrays of derived type are not supported yet")
-	}
-	ix, err := c.intExpr(n.Args[0].Value)
-	if err != nil {
-		return nil, err
-	}
-	da, lb, name := x.da, s.dlb, id.Name
-	return &ex{k: kD, slot: -1, dt: s.dt, d: func(f *frame) *dobj {
-		a := da(f)
-		k := ix(f) - lb
-		if uint64(k) >= uint64(len(a)) {
-			fail(f, "subscript 1 of %s is %d, outside %d:%d", name, k+lb, lb, lb+int64(len(a))-1)
-		}
-		return a[k]
-	}}, nil
+	return c.daElementOf(n, x, id.Name)
 }
 
 // ---- components ----
@@ -518,6 +533,8 @@ func (c *compiler) component(n *syntax.Component) (*ex, error) {
 			return &ex{k: kStr, slot: -1, s: func(f *frame) string { return o(f).v[i].s }, pl: pl}, nil
 		case kD:
 			return &ex{k: kD, slot: -1, dt: dc.dt, d: func(f *frame) *dobj { return o(f).v[i].d }}, nil
+		case kDA:
+			return daCompEx(o, dc, i), nil
 		}
 		r, err := c.compRef(n)
 		if err != nil {
@@ -529,7 +546,7 @@ func (c *compiler) component(n *syntax.Component) (*ex, error) {
 		if err != nil {
 			return nil, err
 		}
-		if dc.k == kGA || dc.k == kD || dc.k == kStr {
+		if dc.k == kGA || dc.k == kD || dc.k == kStr || dc.k == kDA {
 			return nil, c.errf(n, "%s%%%s of an array of derived type is not supported yet", "array", dc.name)
 		}
 		da, et, kd := x.da, dc.k, dc.kd
@@ -582,6 +599,9 @@ func (c *compiler) assignDerived(at syntax.Node, lhs syntax.Expr, rhs *ex) (stmt
 			if err != nil {
 				return nil, err
 			}
+			if dc.k == kDA {
+				return c.assignDAComp(at, x.d, dc, i, rhs)
+			}
 			if dc.k != kD && dc.k != kGA {
 				return c.assignScalarComp(at, x.d, dc, i, rhs)
 			}
@@ -593,6 +613,14 @@ func (c *compiler) assignDerived(at syntax.Node, lhs syntax.Expr, rhs *ex) (stmt
 	}
 	if dst.k == kGA {
 		return c.assignGA(at, lhs, rhs, nil)
+	}
+	if dst.k == kDA {
+		// a whole array of derived type of fixed size (a variable)
+		if rhs.k != kDA || dst.dt != rhs.dt {
+			return nil, c.errf(at, "this assignment to an array of derived type is not supported yet")
+		}
+		d, s, t := dst.da, rhs.da, dst.dt
+		return func(f *frame) { assignObjs(f, t, d(f), s(f)) }, nil
 	}
 	if dst.k != kD || rhs.k != kD || dst.dt != rhs.dt {
 		return nil, c.errf(at, "this assignment of a derived type is not supported")
@@ -678,6 +706,22 @@ func (c *compiler) structCons(n *syntax.Index, sd *sema.DerivedType) (*ex, error
 			}
 			fn := x.d
 			sets = append(sets, func(f *frame, o *dobj) { o.v[i].d.assign(f, fn(f)) })
+		case kDA:
+			if x.k != kDA || x.dt != dc.dt {
+				return nil, c.errf(a.Value, "component %s is an array of type %s", dc.name, dc.dt.name)
+			}
+			fn, lbf, t, alloc := x.da, x.dlb, dc.dt, dc.alloc
+			sets = append(sets, func(f *frame, o *dobj) {
+				src := fn(f)
+				if alloc {
+					// as an intrinsic assignment: the value's bounds
+					na, lb := copyObjs(f, t, o.own, src), lbf(f)
+					freeObjs(f, o.own, o.v[i].da)
+					o.v[i].da, o.v[i].dlb = na, lb
+					return
+				}
+				assignObjs(f, t, o.v[i].da, src)
+			})
 		case kGA:
 			if x.k != kGA {
 				return nil, c.errf(a.Value, "component %s is an array", dc.name)
@@ -805,6 +849,9 @@ func (c *compiler) componentIndex(n *syntax.Index, comp *syntax.Component) (*ex,
 	}
 	if x.k == kD {
 		if dc, ok := x.dt.idx[comp.Name.Name]; ok {
+			if d := x.dt.comps[dc]; d.k == kDA {
+				return c.daElementOf(n, daCompEx(x.d, d, dc), comp.Name.Name)
+			}
 			if x.dt.comps[dc].k != kGA {
 				return nil, c.errf(n, "component %s cannot be subscripted yet", comp.Name.Name)
 			}
@@ -821,7 +868,7 @@ func (c *compiler) componentIndex(n *syntax.Index, comp *syntax.Component) (*ex,
 // hasAlloc reports an allocatable component, at any depth.
 func (t *dtype) hasAlloc() bool {
 	for _, dc := range t.comps {
-		if dc.alloc || dc.k == kD && dc.dt.hasAlloc() {
+		if dc.alloc || (dc.k == kD || dc.k == kDA) && dc.dt.hasAlloc() {
 			return true
 		}
 	}

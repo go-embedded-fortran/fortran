@@ -102,6 +102,9 @@ func (c *compiler) arrIntrinsic(n *syntax.Index, name string, tv sema.TV, formal
 		if args[i] != nil && (args[i].k == kSA || args[i].k == kCA) {
 			return args[i].g, nil
 		}
+		if args[i] != nil && args[i].k == kDA {
+			return daShape(args[i]), nil
+		}
 		return arrArg(i)
 	}
 	// strArg is an argument of a character result: a character array
@@ -639,6 +642,9 @@ func (c *compiler) arrIntrinsic(n *syntax.Index, name string, tv sema.TV, formal
 func (c *compiler) allocatedGA(n *syntax.Index) (*ex, error) {
 	if len(n.Args) != 1 || n.Args[0].Value == nil {
 		return nil, c.errf(n, "allocated takes one argument")
+	}
+	if x, ok, err := c.allocatedDAComp(n, n.Args[0].Value); err != nil || ok {
+		return x, err
 	}
 	ref, ix, err := c.lhsRef(n, n.Args[0].Value)
 	if err != nil || ix != nil || !ref.alloc {

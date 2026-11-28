@@ -394,12 +394,13 @@ type ex struct {
 	pg func(*frame) *garr
 	// pl is set on a scalar component or an array element: where it is, for
 	// the copy-out of an actual argument (bind)
-	pl func(*frame) *sref
-	g  gaFn                 // a general array: its shape and elements
-	et kind                 // the class of the elements of a general array
-	d  func(*frame) *dobj   // a derived-type object (a live reference)
-	da func(*frame) []*dobj // an array of derived type
-	dt *dtype
+	pl  func(*frame) *sref
+	g   gaFn                 // a general array: its shape and elements
+	et  kind                 // the class of the elements of a general array
+	d   func(*frame) *dobj   // a derived-type object (a live reference)
+	da  func(*frame) []*dobj // an array of derived type
+	dlb func(*frame) int64   // its lower bound
+	dt  *dtype
 	// kd is the kind parameter of an integer or real value (0 for 8 or none):
 	// a real(4) result is rounded to single precision after each operation, an
 	// integer(1|2|4) result wraps.
@@ -2183,7 +2184,7 @@ func (c *compiler) assign(s *syntax.Assignment) (stmtFn, error) {
 		if sy.ga {
 			return c.assignGA(s, l, rhs, nil)
 		}
-		if sy.k == kD {
+		if sy.k == kD || sy.k == kDA {
 			return c.assignDerived(s, l, rhs)
 		}
 		if sy.k == kArr {
@@ -2193,7 +2194,13 @@ func (c *compiler) assign(s *syntax.Assignment) (stmtFn, error) {
 	case *syntax.Component:
 		return c.assignDerived(s, l, rhs)
 	case *syntax.Index:
-		if _, isComp := l.X.(*syntax.Component); isComp {
+		if comp, isComp := l.X.(*syntax.Component); isComp {
+			// an element of an array component of derived type is an object; an
+			// error compiling comp.X leaves ok false, and assignGA, which compiles
+			// comp.X too, reports it
+			if _, _, _, ok, _ := c.daCompOf(comp); ok {
+				return c.assignDerived(s, l, rhs)
+			}
 			return c.assignGA(s, l, rhs, nil)
 		}
 		id, ok := l.X.(*syntax.Ident)
@@ -2405,6 +2412,13 @@ func (c *compiler) allocate(a *syntax.Allocate) (stmtFn, error) {
 			return nil, err
 		} else if ok {
 			fns = append(fns, allocScalarPtr(acc, p.k, o.(*syntax.Ident).Name, a.Dealloc))
+			continue
+		}
+		// an allocatable array component of derived type
+		if fn, ok, err := c.allocateDAComp(a, o); err != nil {
+			return nil, err
+		} else if ok {
+			fns = append(fns, fn)
 			continue
 		}
 		// an array of the general kind
