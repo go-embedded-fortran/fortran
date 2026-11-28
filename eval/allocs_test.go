@@ -52,6 +52,8 @@ var runtimeAllocs = map[string]struct {
 	"strarrays.go:printStrs":                    {1, "charged: valsFit reserves the values, and no more than valRoom are built, as printVals"},
 	"bitsub.go:compiler.mvbitsElemental":        {2, "bounded: one array per array argument of MVBITS (at most 5) and the ext copy (rank); the result is newGarr, peeked"},
 	"pointers.go:escapeScalar":                  {1, "bounded: one entry per scalar variable of the frame (its declarations), reused by every later association with it; boxEscaped then empties it"},
+	"dacomps.go:compiler.daArrayCons":           {2, "bounded: two slices of one entry per item of the constructor (source); the array is newObjs, charged"},
+	"dacomps.go:newObjs":                        {1, "charged: charge(daSlotBytes(n)) before make; each object is newObj, charged"},
 	"derived.go:compiler.compDefault":           {2, "bounded: lb and ext copies (rank); the component's array is newGarr, peeked"},
 	"derived.go:compiler.declD":                 {1, "charged: the slots of an array of objects, charge(8*n) before make; each object is newObj, charged"},
 	"derived.go:compiler.structCons":            {2, "bounded: lb and ext copies (rank); the component's array is newGarr, peeked"},
