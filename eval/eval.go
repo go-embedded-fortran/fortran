@@ -2195,10 +2195,10 @@ func (c *compiler) assign(s *syntax.Assignment) (stmtFn, error) {
 		return c.assignDerived(s, l, rhs)
 	case *syntax.Index:
 		if comp, isComp := l.X.(*syntax.Component); isComp {
-			// an element of an array component of derived type is an object
-			if _, _, _, ok, err := c.daCompOf(comp); err != nil {
-				return nil, err
-			} else if ok {
+			// an element of an array component of derived type is an object; an
+			// error compiling comp.X leaves ok false, and assignGA, which compiles
+			// comp.X too, reports it
+			if _, _, _, ok, _ := c.daCompOf(comp); ok {
 				return c.assignDerived(s, l, rhs)
 			}
 			return c.assignGA(s, l, rhs, nil)
