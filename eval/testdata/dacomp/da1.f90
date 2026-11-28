@@ -36,6 +36,9 @@ program da1
   w(3) = b%p(1)
   b%p = w
   print *, b%p(1)%x, b%p(3)%x
+  ! a whole array variable given the component
+  w = b%p
+  print *, w(1)%x, w(3)%x
   c = bag(7, [pt(1, 1d0), pt(2, 2d0), pt(3, 3d0)], [pt(4, 4d0), pt(5, 5d0)])
   print *, c%count, c%p(3)%x, c%q(1)%y
   call show(c%p(2))

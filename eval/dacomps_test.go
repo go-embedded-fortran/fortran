@@ -154,12 +154,17 @@ func TestArrayComponentRefusals(t *testing.T) {
 		"dealloc an element": {decl + "type :: g\n    type(pt), allocatable :: a(:)\n  end type g\n  type(g) :: v\n  allocate (v%a(2))\n  deallocate (v%a(1))", "without bounds"},
 		"allocated of fixed": {decl + "type :: g\n    type(pt) :: a(2)\n  end type g\n  type(g) :: v\n  print *, allocated(v%a)", "not allocatable"},
 		// a part of the reference eval refuses, which the analyser accepts
-		"refused lower":     {decl + "type :: g\n    type(pt), allocatable :: a(:)\n  end type g\n  type(g) :: v\n  complex(8) :: c\n  c = 1\n  allocate (v%a(int(abs(tan(c))):2))", "tan of a complex argument"},
-		"refused upper":     {decl + "type :: g\n    type(pt), allocatable :: a(:)\n  end type g\n  type(g) :: v\n  complex(8) :: c\n  c = 1\n  allocate (v%a(int(abs(tan(c)))))", "tan of a complex argument"},
-		"refused subscript": {decl + "type :: g\n    type(pt) :: a(2)\n  end type g\n  type(g) :: v\n  complex(8) :: c\n  c = 1\n  v%a(int(abs(tan(c))))%x = 1", "tan of a complex argument"},
-		"refused object":    {decl + "type :: g\n    type(pt), allocatable :: a(:)\n  end type g\n  type(g) :: w(2)\n  complex(8) :: c\n  c = 1\n  print *, allocated(w(int(abs(tan(c))))%a)", "tan of a complex argument"},
-		"of an array":       {decl + "type :: g\n    type(pt), allocatable :: a(:)\n  end type g\n  type(g) :: w(2)\n  allocate (w%a(2))", "an array component of an array of derived type"},
-		"refused item":      {decl + "type(pt) :: w(1)\n  complex(8) :: c\n  c = 1\n  w = [pt(int(abs(tan(c))))]", "tan of a complex argument"},
+		"refused lower":        {decl + "type :: g\n    type(pt), allocatable :: a(:)\n  end type g\n  type(g) :: v\n  complex(8) :: c\n  c = 1\n  allocate (v%a(int(abs(tan(c))):2))", "tan of a complex argument"},
+		"refused upper":        {decl + "type :: g\n    type(pt), allocatable :: a(:)\n  end type g\n  type(g) :: v\n  complex(8) :: c\n  c = 1\n  allocate (v%a(int(abs(tan(c)))))", "tan of a complex argument"},
+		"refused subscript":    {decl + "type :: g\n    type(pt) :: a(2)\n  end type g\n  type(g) :: v\n  complex(8) :: c\n  c = 1\n  v%a(int(abs(tan(c))))%x = 1", "tan of a complex argument"},
+		"refused object":       {decl + "type :: g\n    type(pt), allocatable :: a(:)\n  end type g\n  type(g) :: w(2)\n  complex(8) :: c\n  c = 1\n  print *, allocated(w(int(abs(tan(c))))%a)", "tan of a complex argument"},
+		"of an array":          {decl + "type :: g\n    type(pt), allocatable :: a(:)\n  end type g\n  type(g) :: w(2)\n  allocate (w%a(2))", "an array component of an array of derived type"},
+		"of an array, element": {decl + "type :: g\n    type(pt) :: p(2)\n  end type g\n  type(g) :: w(2)\n  w(1)%p(1)%x = 1\n  print *, w%p", "of an array of derived type is not supported yet"},
+		"scalar to array":      {decl + "type(pt) :: w(2)\n  w = pt(1)", "this assignment to an array of derived type is not supported yet"},
+		"scalar for component": {decl + "type :: g\n    type(pt) :: p(2)\n  end type g\n  type(g) :: v\n  v = g(pt(1))", "component p is an array of type pt"},
+		"refused element obj":  {decl + "type :: g\n    type(pt) :: a(2)\n  end type g\n  type(g) :: w(2)\n  complex(8) :: c\n  c = 1\n  w(int(abs(tan(c))))%a(1) = pt(1)", "tan of a complex argument"},
+		"print with alloc":     {decl + "type :: g\n    integer, allocatable :: k(:)\n  end type g\n  type(g) :: w(2)\n  print *, w", "needs defined input/output"},
+		"refused item":         {decl + "type(pt) :: w(1)\n  complex(8) :: c\n  c = 1\n  w = [pt(int(abs(tan(c))))]", "tan of a complex argument"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := runCaught(t, "program p\n  implicit none\n  "+c.src+"\nend program p\n")
