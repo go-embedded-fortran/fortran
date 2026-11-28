@@ -106,9 +106,16 @@ func TestArrayComponentGuards(t *testing.T) {
 		"a keyword":      {{Keyword: "i", Value: one.Value}},
 		"no value":       {{}},
 	} {
-		if _, err := c.daElementOf(&syntax.Index{Args: args}, x, "w"); err == nil || !strings.Contains(err.Error(), "takes one subscript") {
-			t.Errorf("%s: %v", name, err)
-		}
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					t.Errorf("%s: crashed instead of refusing: %v", name, p)
+				}
+			}()
+			if _, err := c.daElementOf(&syntax.Index{Args: args}, x, "w"); err == nil || !strings.Contains(err.Error(), "takes one subscript") {
+				t.Errorf("%s: %v", name, err)
+			}
+		}()
 	}
 }
 
