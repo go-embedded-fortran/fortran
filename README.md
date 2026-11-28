@@ -570,6 +570,31 @@ a rank-2 actual argument passed to an assumed-size rank-1 dummy (true of every
 array type). Compared file by file with v0.38.0, 6 files went from refused to
 identical and none left identical.
 
+**Array components of derived type** (2026-11-28): 3151 files, **identical
+284**, both-failed 23, differs 4, **refused-by-us 2087**, gfortran-failed 433,
+skipped 320. A rank-1 component whose elements are objects of a derived type
+(`type(pt) :: p(3)`, `type(node), allocatable :: items(:)`) works. Its
+elements can be read and assigned. They are live references, so
+`b%p(i)%x = 1` and passing `b%p(i)` to an `intent(inout)` dummy change the
+object. The whole component can be assigned. An allocatable component is
+reallocated with the bounds of the value when it is not allocated or has
+another extent, and is assigned in place otherwise, as F2018 10.2.1.3 says.
+`allocate` (with or without a lower bound), `deallocate`, `allocated`, `size`,
+`lbound`, `ubound` and `shape` are supported. The object holding one is deep
+copied, structure constructors and list-directed output work, and an
+`intent(out)` dummy deallocates the component. Array constructors of derived
+type (`[pt(1), pt(2)]`, with arrays as items) are supported too. A
+`class(t)` component is taken as its declared type, as `class(t)` dummies are.
+Storage is charged to the memory bound like an array of derived type, and an
+allocatable component gives it back when deallocated or reallocated. The test
+programs match gfortran 15.2.0 byte for byte. Components of rank 2 or more,
+sections of arrays of derived type, and implied-do constructors of derived
+type are still refused. Before this change, 38 files stopped first on array
+components; now none do. Compared file by file with v0.39.0, 7 files went
+from refused to identical and none left identical. Of the other 31, most now
+stop on allocatable derived-type variables (8 files) or on other `allocate`
+forms (4).
+
 ## Semantic analysis (M2, part 1)
 
 `github.com/go-embedded-fortran/fortran/sema` turns a parsed file into the
