@@ -202,20 +202,12 @@ func assignObjs(f *frame, t *dtype, dst, src []*dobj) {
 // allocatedD compiles ALLOCATED(x) of an allocatable of derived type, a
 // variable or an array component (dalloc.go); ok is false when arg is not one.
 func (c *compiler) allocatedD(n *syntax.Index, arg syntax.Expr) (*ex, bool, error) {
-	if _, isIx := arg.(*syntax.Index); isIx {
-		return nil, false, nil
-	}
-	if comp, isComp := arg.(*syntax.Component); isComp {
-		if _, dc, _, ok, err := c.daCompOf(comp); err != nil || ok && !dc.alloc {
-			if err == nil {
-				err = c.errf(n, "allocated needs an allocatable array, and %s is not allocatable", dc.name)
-			}
-			return nil, true, err
-		}
-	}
-	l, _, ok, err := c.dalloc(arg)
+	l, ix, ok, err := c.dalloc(arg)
 	if err != nil || !ok {
 		return nil, ok, err
+	}
+	if ix != nil {
+		return nil, true, c.errf(n, "allocated takes the whole of %s, not an element", l.name)
 	}
 	return l.allocated(), true, nil
 }

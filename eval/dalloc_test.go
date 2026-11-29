@@ -20,9 +20,10 @@ import (
 // arrays — bounds, reallocation on assignment and assignment in place, a
 // constructor, a scalar assigned to every element, an array allocated empty;
 // dv3, SOURCE= and MOLD=, scalar and array, MOVE_ALLOC between variables and
-// from a component.
+// from a component; dv4, structure constructors given unallocated and
+// allocated allocatables, of intrinsic and of derived type (F2018 7.5.10 p7).
 func TestAllocatableDerived(t *testing.T) {
-	for _, name := range []string{"dv1", "dv2", "dv3"} {
+	for _, name := range []string{"dv1", "dv2", "dv3", "dv4"} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile("testdata/dalloc/" + name + ".f90")
 			if err != nil {
@@ -44,8 +45,10 @@ func TestAllocatableDerived(t *testing.T) {
 }
 
 // TestAllocatableDerivedGuards drives the refusals the analyser makes first:
-// an intrinsic assignment of another type, or of an array to a scalar, and
-// bounds given to a scalar in ALLOCATE.
+// an intrinsic assignment of another type, or of an array to a scalar, bounds
+// given to a scalar or two subscripts to an array in ALLOCATE, a variable of
+// another program unit, and MOVE_ALLOC of an allocatable to itself, which
+// leaves it allocated.
 func TestAllocatableDerivedGuards(t *testing.T) {
 	f, err := syntax.Parse("g.f90", []byte("end\n"), nil)
 	if err != nil {
@@ -74,6 +77,23 @@ func TestAllocatableDerivedGuards(t *testing.T) {
 	if _, ok, err := c.allocateD(&syntax.Allocate{}, o, nil, false); !ok || err == nil || !strings.Contains(err.Error(), "a is a scalar") {
 		t.Errorf("bounds on a scalar: %v, %v", ok, err)
 	}
+	c.syms[ss] = &sym{k: kDA, alloc: true, rank: 1, dt: dt, owner: proc}
+	one := syntax.Arg{Value: &syntax.IntLit{Text: "1"}}
+	o2 := &syntax.Index{X: id, Args: []syntax.Arg{one, one}}
+	if _, ok, err := c.allocateD(&syntax.Allocate{}, o2, nil, false); !ok || err == nil || !strings.Contains(err.Error(), "a has rank 1") {
+		t.Errorf("two subscripts: %v, %v", ok, err)
+	}
+	c.syms[ss] = &sym{k: kD, alloc: true, dt: dt, owner: &procCode{}}
+	if _, _, ok, err := c.dalloc(id); ok || err == nil || !strings.Contains(err.Error(), "another program unit") {
+		t.Errorf("another unit: %v, %v", ok, err)
+	}
+	obj := &dobj{t: dt}
+	v := &cv{d: obj}
+	self := aloc{at: func(*frame) (*cv, *frame) { return v, nil }, dt: dt}
+	self.moveTo(self)(&frame{})
+	if v.d != obj {
+		t.Errorf("move_alloc(a, a) let a go")
+	}
 }
 
 // TestAllocatableDerivedRefusals pins what is not supported, at compile time,
@@ -94,6 +114,10 @@ func TestAllocatableDerivedRefusals(t *testing.T) {
 		"dealloc element":   {decl + "type(pt), allocatable :: a(:)\n  allocate (a(2))\n  deallocate (a(1))", "without bounds"},
 		"move to other":     {decl + "type :: q\n    integer :: y\n  end type q\n  type(pt), allocatable :: a\n  type(q), allocatable :: b\n  call move_alloc(a, b)", "two allocatables of one type and rank"},
 		"move rank":         {decl + "type(pt), allocatable :: a, b(:)\n  call move_alloc(a, b)", "two allocatables of one type and rank"},
+		"refused source":    {decl + "type(pt), allocatable :: a\n  complex(8) :: c\n  c = 1\n  allocate (a, source=pt(int(abs(tan(c)))))", "tan of a complex argument"},
+		"allocated element": {decl + "type(pt), allocatable :: a(:)\n  print *, allocated(a(1))", "allocated takes the whole of a, not an element"},
+		"move from fixed":   {decl + "type :: g\n    type(pt) :: a(2)\n  end type g\n  type(g) :: v\n  type(pt), allocatable :: b(:)\n  call move_alloc(v%a, b)", "is not allocatable"},
+		"move to fixed":     {decl + "type :: g\n    type(pt) :: a(2)\n  end type g\n  type(g) :: v\n  type(pt), allocatable :: b(:)\n  call move_alloc(b, v%a)", "is not allocatable"},
 		"alloc dummy":       {decl + "type(pt), allocatable :: x\n  call s(x)\ncontains\n  subroutine s(a)\n    type(pt), allocatable :: a\n  end subroutine s", "dummy argument a: only scalar dummy arguments"},
 		"array result":      {decl + "print *, size(f())\ncontains\n  function f() result(r)\n    type(pt), allocatable :: r(:)\n    allocate (r(1))\n  end function f", "an allocatable array result of derived type"},
 	} {

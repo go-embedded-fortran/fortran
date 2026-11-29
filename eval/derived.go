@@ -607,10 +607,8 @@ func (c *compiler) compRef(n *syntax.Component) (*gref, error) {
 // or a scalar component.
 func (c *compiler) assignDerived(at syntax.Node, lhs syntax.Expr, rhs *ex) (stmtFn, error) {
 	if id, ok := lhs.(*syntax.Ident); ok {
-		if l, _, ok, err := c.dalloc(id); err != nil || ok {
-			if err != nil {
-				return nil, err
-			}
+		// an error resolving id leaves ok false; c.expr(lhs) below reports it
+		if l, _, ok, _ := c.dalloc(id); ok {
 			return l.assign(c, at, rhs)
 		}
 	}
@@ -736,7 +734,14 @@ func (c *compiler) structCons(n *syntax.Index, sd *sema.DerivedType) (*ex, error
 				return nil, c.errf(a.Value, "component %s is an array of type %s", dc.name, dc.dt.name)
 			}
 			fn, lbf, t, alloc := x.da, x.dlb, dc.dt, dc.alloc
+			var status boolFn
+			if alloc {
+				status = c.allocStatus(a.Value)
+			}
 			sets = append(sets, func(f *frame, o *dobj) {
+				if status != nil && !status(f) {
+					return // the component stays unallocated, as newObj made it
+				}
 				src := fn(f)
 				if alloc {
 					// as an intrinsic assignment: the value's bounds
@@ -752,7 +757,14 @@ func (c *compiler) structCons(n *syntax.Index, sd *sema.DerivedType) (*ex, error
 				return nil, c.errf(a.Value, "component %s is an array", dc.name)
 			}
 			fn, et, kd := x.g, dc.et, dc.kd
+			var status boolFn
+			if dc.alloc {
+				status = c.allocStatus(a.Value)
+			}
 			sets = append(sets, func(f *frame, o *dobj) {
+				if status != nil && !status(f) {
+					return // the component stays unallocated, as newObj made it
+				}
 				// an allocatable component gets the value as an intrinsic
 				// assignment would: with the bounds of the expression, so
 				// struct(ia) keeps ia's lower bounds and struct(ia(:)) has 1

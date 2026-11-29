@@ -303,6 +303,31 @@ func (c *compiler) dalloc(e syntax.Expr) (l aloc, ix *syntax.Index, ok bool, err
 	return aloc{}, nil, false, nil
 }
 
+// allocStatus is, for e an allocatable entity as a whole (a variable or a
+// component, of derived or of intrinsic type), the test of its allocation
+// status; nil for any other expression. A structure constructor gives an
+// allocatable component the allocation status of such an expression (F2018
+// 7.5.10 p7): an unallocated one leaves the component unallocated.
+func (c *compiler) allocStatus(e syntax.Expr) boolFn {
+	if l, ix, ok, err := c.dalloc(e); ok {
+		if err != nil || ix != nil {
+			return nil
+		}
+		return l.allocated().b
+	}
+	switch e.(type) {
+	case *syntax.Ident, *syntax.Component:
+	default:
+		return nil
+	}
+	ref, ix, err := c.lhsRef(e, e)
+	if err != nil || ix != nil || !ref.alloc {
+		return nil
+	}
+	ptr := ref.ptr
+	return func(f *frame) bool { return *ptr(f) != nil }
+}
+
 // allocateD compiles one object of ALLOCATE or DEALLOCATE when it is an
 // allocatable of derived type (ok false otherwise); src is the SOURCE= or
 // MOLD= value, nil without.
@@ -384,11 +409,8 @@ func (c *compiler) allocateSpecs(a *syntax.Allocate) (stmtFn, error) {
 	var fns []stmtFn
 	for _, o := range a.Objects {
 		if a.Type != nil {
-			l, _, ok, err := c.dalloc(o)
-			if err != nil {
-				return nil, err
-			}
-			if ok && (a.Type.Name != "type" || !strings.EqualFold(a.Type.Derived, l.dt.name)) {
+			// an error resolving o is reported by allocateD below
+			if l, _, ok, err := c.dalloc(o); err == nil && ok && (a.Type.Name != "type" || !strings.EqualFold(a.Type.Derived, l.dt.name)) {
 				return nil, c.errf(a, "allocate with a type other than the declared type of the object (a dynamic type) is not supported yet")
 			}
 		}
