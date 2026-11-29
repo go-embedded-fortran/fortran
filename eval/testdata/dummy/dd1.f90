@@ -48,6 +48,18 @@ contains
     print *, 'fixed', lbound(a, 1), a(2)%x, a(3)%x
   end subroutine
 
+  subroutine span(m, n, a)
+    integer, intent(in) :: m, n
+    type(pt), intent(in) :: a(m:n)
+    print *, 'span', lbound(a, 1), ubound(a, 1), a(m)%x, a(n)%x
+  end subroutine
+
+  subroutine fromm(m, a, b)
+    integer, intent(in) :: m
+    type(pt), intent(in) :: a(m:), b(m:*)
+    print *, 'fromm', lbound(a, 1), ubound(a, 1), a(m)%x, b(m + 1)%x
+  end subroutine
+
   subroutine star(a)
     type(pt), intent(in) :: a(*)
     print *, 'star', a(1)%x, a(2)%x
@@ -90,6 +102,8 @@ program dd1
   print *, v%x
   call fixed(v)
   call star(v)
+  call span(-1, 1, v)
+  call fromm(5, v, v)
   allocate (al(3))
   do i = 1, 3
     al(i)%x = 6 + i

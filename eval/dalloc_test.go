@@ -21,15 +21,33 @@ import (
 // constructor, a scalar assigned to every element, an array allocated empty;
 // dv3, SOURCE= and MOLD=, scalar and array, MOVE_ALLOC between variables and
 // from a component; dv4, structure constructors given unallocated and
-// allocated allocatables, of intrinsic and of derived type (F2018 7.5.10 p7).
+// allocated allocatables, of intrinsic and of derived type (F2018 7.5.10 p7);
+// dv5, the same given entities that are not allocatable.
 func TestAllocatableDerived(t *testing.T) {
-	for _, name := range []string{"dv1", "dv2", "dv3", "dv4", "dv5", "dd1"} {
+	runGolden(t, "testdata/dalloc/", "dv1", "dv2", "dv3", "dv4", "dv5")
+}
+
+// TestDummyArrays runs testdata/dummy/*.f90 as TestAllocatableDerived does:
+// dd1, dummy arrays of derived type (dadummy.go) — assumed-shape,
+// explicit-shape and assumed-size, declared lower bounds constant and not,
+// intent(out), actuals that are variables, allocatables, components,
+// constructors and (x); ds1, the bounds of dummy arrays of an intrinsic type
+// (dummyshape.go).
+func TestDummyArrays(t *testing.T) {
+	runGolden(t, "testdata/dummy/", "dd1", "ds1")
+}
+
+// runGolden runs dir+name+".f90" for each name and compares its output with
+// dir+name+".want".
+func runGolden(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			src, err := os.ReadFile("testdata/dalloc/" + name + ".f90")
+			src, err := os.ReadFile(dir + name + ".f90")
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := os.ReadFile("testdata/dalloc/" + name + ".want")
+			want, err := os.ReadFile(dir + name + ".want")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,7 +143,10 @@ func TestAllocatableDerivedRefusals(t *testing.T) {
 		"move to fixed":     {decl + "type :: g\n    type(pt) :: a(2)\n  end type g\n  type(g) :: v\n  type(pt), allocatable :: b(:)\n  call move_alloc(b, v%a)", "is not allocatable"},
 		"alloc dummy":       {decl + "type(pt), allocatable :: x\n  call s(x)\ncontains\n  subroutine s(a)\n    type(pt), allocatable :: a\n  end subroutine s", "dummy argument a: only scalar dummy arguments"},
 		"array result":      {decl + "print *, size(f())\ncontains\n  function f() result(r)\n    type(pt), allocatable :: r(:)\n    allocate (r(1))\n  end function f", "an allocatable array result of derived type"},
-		"dummy dim stmt":    {decl + "type(pt) :: w(2)\n  call s(2, w)\ncontains\n  subroutine s(n, a)\n    integer :: n\n    type(pt) :: a\n    dimension a(n)\n  end subroutine s", "needs them in its type declaration"},
+		"dummy refused hi":  {decl + "type(pt) :: w(2)\n  call s((1d0, 0d0), w)\ncontains\n  subroutine s(c, a)\n    complex(8) :: c\n    type(pt) :: a(int(abs(tan(c))))\n  end subroutine s", "tan of a complex argument"},
+		"dummy refused lo":  {decl + "type(pt) :: w(2)\n  call s((1d0, 0d0), w)\ncontains\n  subroutine s(c, a)\n    complex(8) :: c\n    type(pt) :: a(int(abs(tan(c))):2)\n  end subroutine s", "tan of a complex argument"},
+		"dummy dim stmt":    {decl + "type(pt) :: w(2)\n  call s(2, w)\ncontains\n  subroutine s(n, a)\n    integer :: n\n    type(pt) :: a\n    dimension a(n)\n  end subroutine s", "bounds that are not constant need to be in its type declaration"},
+		"dummy dim stmt lo": {decl + "type(pt) :: w(2)\n  call s(2, w)\ncontains\n  subroutine s(n, a)\n    integer :: n\n    type(pt) :: a\n    dimension a(n:)\n  end subroutine s", "bounds that are not constant need to be in its type declaration"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := runCaught(t, "program p\n  implicit none\n  "+c.src+"\nend program p\n")

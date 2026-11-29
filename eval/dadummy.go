@@ -25,26 +25,36 @@ func (c *compiler) declDADummy(ss *sema.Symbol, e syntax.Node, s *sym) error {
 	c.cur.nDAs++
 	s.dlbDyn, s.dlbAt = true, c.cur.nInts
 	c.cur.nInts++
+	// sema gives an absent lower bound as the constant 1, except for (:), and
+	// a bound that is not constant as not known; (:) is Deferred alone, (lo:)
+	// is also AssumedShape
 	lo := func(*frame) int64 { return 1 }
 	if dm.LoKnown {
 		l := dm.Lo
 		lo = func(*frame) int64 { return l }
 	}
 	var hi intFn // nil: the extent of the actual
-	switch {
-	case dm.Deferred || dm.AssumedShape || dm.Assumed:
-	case dm.HiKnown && (dm.LoKnown || dm.Lo == 0):
+	hasHi := !dm.Deferred && !dm.Assumed
+	if hasHi && dm.HiKnown {
 		h := dm.Hi
 		hi = func(*frame) int64 { return h }
-	case len(c.dimSyntax) == 1 && c.dimSyntax[0].Hi != nil && !c.dimSyntax[0].Star:
+	}
+	needLo := !dm.LoKnown && dm.AssumedShape == dm.Deferred
+	needHi := hasHi && !dm.HiKnown
+	if needLo || needHi {
+		if len(c.dimSyntax) != 1 || needLo && c.dimSyntax[0].Lo == nil || needHi && c.dimSyntax[0].Hi == nil {
+			return c.errf(e, "dummy array %s: bounds that are not constant need to be in its type declaration", ss.Name)
+		}
 		sd := c.dimSyntax[0]
 		c.cur.afterDecls = append(c.cur.afterDecls, func() error {
-			h, err := c.intExpr(sd.Hi)
-			if err != nil {
-				return err
+			if needHi {
+				h, err := c.intExpr(sd.Hi)
+				if err != nil {
+					return err
+				}
+				hi = h
 			}
-			hi = h
-			if sd.Lo != nil {
+			if needLo {
 				l, err := c.intExpr(sd.Lo)
 				if err != nil {
 					return err
@@ -53,16 +63,12 @@ func (c *compiler) declDADummy(ss *sema.Symbol, e syntax.Node, s *sym) error {
 			}
 			return nil
 		})
-		hi = func(*frame) int64 { return 0 } // replaced once the declarations are compiled
-	default:
-		return c.errf(e, "dummy array %s: an explicit shape with bounds that are not constant needs them in its type declaration", ss.Name)
 	}
 	slot, at, name, out := s.slot, s.dlbAt, ss.Name, ss.Intent == "out"
 	c.cur.init = append(c.cur.init, func(f *frame) {
+		// never nil: every actual array of derived type is (reading an
+		// unallocated allocatable fails), and an optional dummy array is refused
 		a := f.das[slot]
-		if a == nil {
-			fail(f, "dummy array %s has no actual argument", name)
-		}
 		l := lo(f)
 		if hi != nil {
 			n, ok := daExtent(l, hi(f))

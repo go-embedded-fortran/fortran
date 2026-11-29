@@ -5,59 +5,79 @@ import (
 	"github.com/go-embedded-fortran/fortran/syntax"
 )
 
-// explicitShapeDummy gives an explicit-shape dummy array its declared bounds.
-// The actual argument is associated as a sequence of elements (sequence
-// association): on entry the dummy becomes a view of the first elements of the
-// actual's storage, in array element order, with the declared bounds. The
-// bounds may depend on the other dummies (dependent_decls_3 of gfortran.dg:
-// w(size(v,dim=1)/4, size(v,dim=2)/2)), so they are evaluated in the callee's
-// frame, after the arguments are bound. A dummy whose spec is not in its type
-// declaration and whose bounds are not constant is refused.
+// explicitShapeDummy gives a dummy array of an intrinsic type its declared
+// bounds; bind made it a view of the whole actual with lower bounds 1.
 //
-// An assumed-shape (:) or assumed-size (*) dummy keeps the actual's shape.
+// An assumed-shape dummy, (:) or (lo:), keeps the actual's extents and takes
+// the declared lower bounds (F2018 8.5.8.3): b(0:) given w(1:6) is b(0:5).
+//
+// An explicit-shape dummy, or an assumed-size one (*) in its last dimension,
+// is associated with the actual as a sequence of elements (sequence
+// association, F2018 15.5.2.11): on entry the dummy becomes a view of the
+// first elements of the actual's storage, in array element order, with the
+// declared bounds. The last extent of an assumed-size dummy is what the
+// actual holds past the other dimensions.
+//
+// Bounds may depend on the other dummies (dependent_decls_3 of gfortran.dg:
+// w(size(v,dim=1)/4, size(v,dim=2)/2)), so they are evaluated in the callee's
+// frame, after the arguments are bound. sema gives an absent lower bound as
+// the constant 1, except for (:), and a bound that is not constant as not
+// known; one that is not constant is compiled from the type declaration,
+// and refused when the dimensions are given elsewhere.
 func (c *compiler) explicitShapeDummy(ss *sema.Symbol, e syntax.Node, s *sym) error {
-	for _, dm := range ss.Dims {
-		if dm.Deferred || dm.AssumedShape || dm.Assumed {
-			return nil
-		}
-	}
 	rank := ss.Rank
-	los, his := make([]intFn, rank), make([]intFn, rank)
-	var later []syntax.Dim // bounds compiled once the specification part is
+	los, his := make([]intFn, rank), make([]intFn, rank) // his[d] nil: from the actual
+	one := func(*frame) int64 { return 1 }
+	shape, star, plain := false, false, true
+	var needLo, needHi []bool
+	later := false
 	for d, dm := range ss.Dims {
+		los[d] = one
+		if dm.LoKnown && dm.Lo != 1 {
+			l := dm.Lo
+			los[d] = func(*frame) int64 { return l }
+			plain = false
+		}
 		switch {
-		case dm.HiKnown && (dm.LoKnown || dm.Lo == 0):
-			lo, hi := int64(1), dm.Hi
-			if dm.LoKnown {
-				lo = dm.Lo
+		case dm.Deferred:
+			shape = true
+		case dm.Assumed:
+			star = true
+		case dm.HiKnown:
+			h := dm.Hi
+			his[d] = func(*frame) int64 { return h }
+			plain = false
+		}
+		nl := !dm.LoKnown && dm.AssumedShape == dm.Deferred
+		nh := !dm.Deferred && !dm.Assumed && !dm.HiKnown
+		needLo, needHi = append(needLo, nl), append(needHi, nh)
+		if nl || nh {
+			if len(c.dimSyntax) != rank || nl && c.dimSyntax[d].Lo == nil || nh && c.dimSyntax[d].Hi == nil {
+				return c.errf(e, "dummy array %s: bounds that are not constant need to be in its type declaration", ss.Name)
 			}
-			los[d] = func(*frame) int64 { return lo }
-			his[d] = func(*frame) int64 { return hi }
-		case len(c.dimSyntax) == rank && c.dimSyntax[d].Hi != nil && !c.dimSyntax[d].Star:
-			later = c.dimSyntax
-		default:
-			return c.errf(e, "dummy array %s: an explicit shape with bounds that are not constant needs them in its type declaration", ss.Name)
+			later, plain = true, false
 		}
 	}
-	if later != nil {
-		p := c.cur
-		p.afterDecls = append(p.afterDecls, func() error {
-			for d, sd := range later {
-				if los[d] != nil {
-					continue
-				}
-				hi, err := c.intExpr(sd.Hi)
-				if err != nil {
-					return err
-				}
-				his[d] = hi
-				los[d] = func(*frame) int64 { return 1 }
-				if sd.Lo != nil {
-					lo, err := c.intExpr(sd.Lo)
+	if plain && !(star && rank > 1) {
+		return nil // lower bounds 1 and the actual's shape: bind's view
+	}
+	if later {
+		sds := c.dimSyntax
+		c.cur.afterDecls = append(c.cur.afterDecls, func() error {
+			for d, sd := range sds {
+				if needHi[d] {
+					h, err := c.intExpr(sd.Hi)
 					if err != nil {
 						return err
 					}
-					los[d] = lo
+					his[d] = h
+				}
+				if needLo[d] {
+					l, err := c.intExpr(sd.Lo)
+					if err != nil {
+						return err
+					}
+					los[d] = l
 				}
 			}
 			return nil
@@ -69,10 +89,22 @@ func (c *compiler) explicitShapeDummy(ss *sema.Symbol, e syntax.Node, s *sym) er
 		if g == nil {
 			fail(f, "dummy array %s has no actual argument", name)
 		}
-		lb, ext := make([]int64, rank), make([]int, rank)
-		n := 1
+		lb := make([]int64, rank)
 		for d := range rank {
 			lb[d] = los[d](f)
+		}
+		if shape {
+			v := *g
+			v.lb = lb
+			f.gas[slot] = &v
+			return
+		}
+		ext := make([]int, rank)
+		n := 1
+		for d := range rank {
+			if his[d] == nil { // the last dimension of an assumed-size dummy
+				continue
+			}
 			x := his[d](f) - lb[d] + 1
 			if x < 0 {
 				x = 0
@@ -82,6 +114,14 @@ func (c *compiler) explicitShapeDummy(ss *sema.Symbol, e syntax.Node, s *sym) er
 			}
 			ext[d] = int(x)
 			n *= ext[d]
+		}
+		if star {
+			last := 0
+			if n > 0 {
+				last = g.size() / n
+			}
+			ext[rank-1] = last
+			n *= last
 		}
 		if n > g.size() {
 			fail(f, "dummy array %s has %d elements, more than the %d of its actual argument", name, n, g.size())
