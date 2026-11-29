@@ -1,0 +1,133 @@
+package eval
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/go-embedded-fortran/fortran/sema"
+	"github.com/go-embedded-fortran/fortran/syntax"
+)
+
+// TestAllocatableDerived runs testdata/dalloc/*.f90, allocatable variables of
+// derived type (dalloc.go), and compares the output with the .want beside it,
+// gfortran 15.2.0's at -O0 for the same source (each also runs clean, with the
+// same output, under -fcheck=all): dv1, scalars — allocated, allocate,
+// deallocate, assignment that allocates, the deep copy of an allocatable
+// component, a CLASS(t) variable, a function with an allocatable result, an
+// object passed to an intent(inout) dummy, a module variable reached from a
+// contained procedure, a type-spec naming the declared type; dv2, rank-1
+// arrays — bounds, reallocation on assignment and assignment in place, a
+// constructor, a scalar assigned to every element, an array allocated empty;
+// dv3, SOURCE= and MOLD=, scalar and array, MOVE_ALLOC between variables and
+// from a component.
+func TestAllocatableDerived(t *testing.T) {
+	for _, name := range []string{"dv1", "dv2", "dv3"} {
+		t.Run(name, func(t *testing.T) {
+			src, err := os.ReadFile("testdata/dalloc/" + name + ".f90")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile("testdata/dalloc/" + name + ".want")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := runCaught(t, string(src))
+			if err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			if got != string(want) {
+				t.Errorf("got:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+// TestAllocatableDerivedGuards drives the refusals the analyser makes first:
+// an intrinsic assignment of another type, or of an array to a scalar, and
+// bounds given to a scalar in ALLOCATE.
+func TestAllocatableDerivedGuards(t *testing.T) {
+	f, err := syntax.Parse("g.f90", []byte("end\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proc := &procCode{}
+	c := &compiler{file: f, cur: proc}
+	dt, other := &dtype{name: "pt", idx: map[string]int{}}, &dtype{name: "q", idx: map[string]int{}}
+	const what = "allocatable variable a"
+	for name, g := range map[string]struct {
+		l   aloc
+		rhs *ex
+	}{
+		"another type":    {aloc{dt: dt, what: what}, &ex{k: kD, dt: other}},
+		"array to scalar": {aloc{dt: dt, what: what}, &ex{k: kDA, dt: dt}},
+		"not derived":     {aloc{dt: dt, rank: 1, what: what}, &ex{k: kInt}},
+	} {
+		if _, err := g.l.assign(c, &syntax.Ident{}, g.rhs); err == nil || !strings.Contains(err.Error(), "this assignment to the allocatable variable a is not supported yet") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	id, ss := &syntax.Ident{Name: "a"}, &sema.Symbol{Name: "a"}
+	c.info = &sema.Info{Uses: map[*syntax.Ident]*sema.Symbol{id: ss}}
+	c.syms = map[*sema.Symbol]*sym{ss: {k: kD, alloc: true, dt: dt, owner: proc}}
+	o := &syntax.Index{X: id, Args: []syntax.Arg{{Value: &syntax.IntLit{Text: "2"}}}}
+	if _, ok, err := c.allocateD(&syntax.Allocate{}, o, nil, false); !ok || err == nil || !strings.Contains(err.Error(), "a is a scalar") {
+		t.Errorf("bounds on a scalar: %v, %v", ok, err)
+	}
+}
+
+// TestAllocatableDerivedRefusals pins what is not supported, at compile time,
+// and what is an error at run time: each with its own message.
+func TestAllocatableDerivedRefusals(t *testing.T) {
+	const decl = "type :: pt\n    integer :: x\n  end type pt\n  "
+	for name, c := range map[string]struct{ src, want string }{
+		"pointer":           {decl + "type(pt), pointer :: p\n  print *, associated(p)", "derived-type pointers are not supported yet"},
+		"rank 2":            {decl + "type(pt), allocatable :: a(:, :)\n  allocate (a(2, 2))", "of rank 2 is not supported yet"},
+		"other type-spec":   {decl + "type :: q\n    integer :: y\n  end type q\n  class(pt), allocatable :: a\n  allocate (q :: a)", "a dynamic type"},
+		"stat":              {decl + "type(pt), allocatable :: a\n  integer :: s\n  allocate (a, stat=s)", "stat= in allocate is not supported yet"},
+		"source of another": {decl + "type :: q\n    integer :: y\n  end type q\n  type(pt), allocatable :: a\n  allocate (a, source=q(1))", "the source of a is not a value of type pt"},
+		"array source":      {decl + "type(pt), allocatable :: a\n  type(pt) :: w(2)\n  allocate (a, source=w)", "the source of a is not a value of type pt"},
+		"intrinsic source":  {decl + "integer, allocatable :: k\n  allocate (k, source=1)", "source= of a value that is not of derived type"},
+		"spec on intrinsic": {decl + "type(pt) :: s\n  integer, allocatable :: k(:)\n  allocate (k(2), mold=s)", "only for allocatables of derived type"},
+		"source and mold":   {decl + "type(pt), allocatable :: a\n  allocate (a, source=pt(1), mold=pt(2))", "given together"},
+		"no bounds":         {decl + "type(pt), allocatable :: a(:)\n  allocate (a)", "has rank 1"},
+		"dealloc element":   {decl + "type(pt), allocatable :: a(:)\n  allocate (a(2))\n  deallocate (a(1))", "without bounds"},
+		"move to other":     {decl + "type :: q\n    integer :: y\n  end type q\n  type(pt), allocatable :: a\n  type(q), allocatable :: b\n  call move_alloc(a, b)", "two allocatables of one type and rank"},
+		"move rank":         {decl + "type(pt), allocatable :: a, b(:)\n  call move_alloc(a, b)", "two allocatables of one type and rank"},
+		"alloc dummy":       {decl + "type(pt), allocatable :: x\n  call s(x)\ncontains\n  subroutine s(a)\n    type(pt), allocatable :: a\n  end subroutine s", "dummy argument a: only scalar dummy arguments"},
+		"array result":      {decl + "print *, size(f())\ncontains\n  function f() result(r)\n    type(pt), allocatable :: r(:)\n    allocate (r(1))\n  end function f", "an allocatable array result of derived type"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := runCaught(t, "program p\n  implicit none\n  "+c.src+"\nend program p\n")
+			if err == nil {
+				t.Fatal("accepted")
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("refused for another reason: %v", err)
+			}
+		})
+	}
+	for name, c := range map[string]struct{ src, want string }{
+		"read scalar":       {decl + "type(pt), allocatable :: a\n  print *, a%x", "the allocatable variable a is not allocated"},
+		"read array":        {decl + "type(pt), allocatable :: a(:)\n  print *, size(a)", "the allocatable variable a is not allocated"},
+		"allocate twice":    {decl + "type(pt), allocatable :: a\n  allocate (a)\n  allocate (a)", "the allocatable variable a is already allocated"},
+		"allocate array 2x": {decl + "type(pt), allocatable :: a(:)\n  allocate (a(1))\n  allocate (a(2))", "the allocatable variable a is already allocated"},
+		"deallocate twice":  {decl + "type(pt), allocatable :: a(:)\n  allocate (a(1))\n  deallocate (a)\n  deallocate (a)", "the allocatable variable a is not allocated"},
+		"dealloc scalar":    {decl + "type(pt), allocatable :: a\n  deallocate (a)", "the allocatable variable a is not allocated"},
+		"extent past bound": {decl + "type(pt), allocatable :: a(:)\n  integer(8) :: n\n  n = 4000000000_8\n  allocate (a(n))", "array extent 1:4000000000 of a is out of range"},
+		"source extent":     {decl + "type(pt), allocatable :: a(:)\n  type(pt) :: w(2)\n  allocate (a(3), source=w)", "the source of extent 2 does not conform to the allocatable variable a of extent 3"},
+		"scalar no shape":   {decl + "type(pt), allocatable :: a(:)\n  a = pt(1)", "a scalar gives it no shape"},
+		"result unalloc":    {decl + "print *, f()\ncontains\n  function f() result(r)\n    type(pt), allocatable :: r\n  end function f", "the result of f is not allocated"},
+		"subscript past":    {decl + "type(pt), allocatable :: a(:)\n  allocate (a(0:1))\n  a(2)%x = 1", "subscript 1 of a is 2, outside 0:1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := runCaught(t, "program p\n  implicit none\n  "+c.src+"\nend program p\n")
+			if err == nil {
+				t.Fatal("ran without the error")
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("failed for another reason: %v", err)
+			}
+		})
+	}
+}

@@ -411,6 +411,9 @@ func (c *compiler) objIdent(id *syntax.Ident, s *sym) (*ex, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.alloc {
+		return varLoc(s, id.Name, n).read(), nil
+	}
 	slot := s.slot
 	return &ex{k: kD, slot: -1, dt: s.dt, d: func(f *frame) *dobj { return f.hop(n).dobjs[slot] }}, nil
 }
@@ -421,10 +424,19 @@ func (c *compiler) declD(ss *sema.Symbol, e syntax.Node, s *sym, init syntax.Exp
 	if err != nil {
 		return err
 	}
-	if ss.Flags&(sema.FPointer|sema.FAllocatable) != 0 {
-		return c.errf(e, "a pointer or allocatable derived-type variable is not supported yet")
-	}
+	// a pointer, and an allocatable dummy argument, were refused by declSym
 	s.dt = dt
+	if ss.Flags&sema.FAllocatable != 0 {
+		switch {
+		case ss.Rank > 1:
+			return c.errf(e, "an allocatable array of derived type of rank %d is not supported yet (only rank 1)", ss.Rank)
+		case init != nil:
+			return c.errf(e, "an allocatable variable cannot be initialised")
+		}
+		c.declAlloc(s, ss.Rank)
+		c.syms[ss] = s
+		return nil
+	}
 	slot := 0
 	if ss.Rank == 0 {
 		s.k, slot = kD, c.cur.nDs
@@ -481,6 +493,11 @@ func (c *compiler) daIdent(id *syntax.Ident, s *sym) (*ex, error) {
 	h, err := c.hops(s, id)
 	if err != nil {
 		return nil, err
+	}
+	if s.alloc {
+		x := varLoc(s, id.Name, h).read()
+		x.v = s
+		return x, nil
 	}
 	slot, lb := s.slot, s.dlb
 	return &ex{k: kDA, slot: -1, dt: s.dt, rank: 1, v: s,
@@ -589,6 +606,14 @@ func (c *compiler) compRef(n *syntax.Component) (*gref, error) {
 // assignDerived compiles an assignment whose target is a derived-type object
 // or a scalar component.
 func (c *compiler) assignDerived(at syntax.Node, lhs syntax.Expr, rhs *ex) (stmtFn, error) {
+	if id, ok := lhs.(*syntax.Ident); ok {
+		if l, _, ok, err := c.dalloc(id); err != nil || ok {
+			if err != nil {
+				return nil, err
+			}
+			return l.assign(c, at, rhs)
+		}
+	}
 	if comp, ok := lhs.(*syntax.Component); ok {
 		x, err := c.expr(comp.X)
 		if err != nil {
@@ -821,6 +846,19 @@ func (c *compiler) boundFuncCall(n *syntax.Index, comp *syntax.Component) (*ex, 
 func (c *compiler) moveAlloc(s *syntax.Call) (stmtFn, error) {
 	if len(s.Args) != 2 || s.Args[0].Value == nil || s.Args[1].Value == nil {
 		return nil, c.errf(s, "move_alloc takes two arguments")
+	}
+	if dfrom, ix, ok, err := c.dalloc(s.Args[0].Value); err != nil || ok {
+		if err != nil {
+			return nil, err
+		}
+		dto, ix2, ok2, err := c.dalloc(s.Args[1].Value)
+		if err != nil {
+			return nil, err
+		}
+		if ix != nil || ix2 != nil || !ok2 || dto.dt != dfrom.dt || dto.rank != dfrom.rank {
+			return nil, c.errf(s, "move_alloc needs two allocatables of one type and rank")
+		}
+		return dfrom.moveTo(dto), nil
 	}
 	from, _, err := c.lhsRef(s, s.Args[0].Value)
 	if err != nil {
