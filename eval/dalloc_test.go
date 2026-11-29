@@ -23,7 +23,7 @@ import (
 // from a component; dv4, structure constructors given unallocated and
 // allocated allocatables, of intrinsic and of derived type (F2018 7.5.10 p7).
 func TestAllocatableDerived(t *testing.T) {
-	for _, name := range []string{"dv1", "dv2", "dv3", "dv4"} {
+	for _, name := range []string{"dv1", "dv2", "dv3", "dv4", "dv5"} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile("testdata/dalloc/" + name + ".f90")
 			if err != nil {
