@@ -825,6 +825,19 @@ func (c *compiler) funcCallArgs(n *syntax.Index, p *procCode, args []syntax.Arg)
 		}
 		return &ex{k: kReal, kd: r.kd, slot: -1, ps: target, r: func(f *frame) float64 { return get(f).getReal() }}, nil
 	}
+	switch {
+	case r.alloc && r.k == kD:
+		name := p.name
+		return &ex{k: kD, slot: -1, dt: r.dt, d: func(f *frame) *dobj {
+			o := run(f).acvs[slot].d
+			if o == nil {
+				fail(f, "the result of %s is not allocated", name)
+			}
+			return o
+		}}, nil
+	case r.alloc && r.k == kDA:
+		return nil, c.errf(n, "%s: an allocatable array result of derived type is not supported yet", p.name)
+	}
 	switch r.k {
 	case kD:
 		return &ex{k: kD, slot: -1, dt: r.dt, d: func(f *frame) *dobj { return run(f).dobjs[slot] }}, nil

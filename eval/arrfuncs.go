@@ -643,7 +643,7 @@ func (c *compiler) allocatedGA(n *syntax.Index) (*ex, error) {
 	if len(n.Args) != 1 || n.Args[0].Value == nil {
 		return nil, c.errf(n, "allocated takes one argument")
 	}
-	if x, ok, err := c.allocatedDAComp(n, n.Args[0].Value); err != nil || ok {
+	if x, ok, err := c.allocatedD(n, n.Args[0].Value); err != nil || ok {
 		return x, err
 	}
 	ref, ix, err := c.lhsRef(n, n.Args[0].Value)

@@ -68,6 +68,7 @@ type frame struct {
 	gas   []*garr   // general arrays
 	dobjs []*dobj   // derived-type scalars
 	das   [][]*dobj // arrays of derived type
+	acvs  []cv      // allocatable variables of derived type (dalloc.go)
 	ptrs  []*sref   // scalar pointers: their targets, nil when disassociated (pointers.go)
 	// escaped are the scalar variables of this frame that a pointer outliving
 	// it is associated with: boxed when it returns (pointers.go)
@@ -207,6 +208,7 @@ type procCode struct {
 	nInts, nReals, nArrs int
 	nStrs, nGAs          int
 	nDs, nDAs            int
+	nACVs                int // allocatable variables of derived type (frame.acvs)
 	nPtrs                int // scalar pointers (frame.ptrs)
 	init                 []stmtFn
 	body                 stmtFn
@@ -237,6 +239,7 @@ func (p *procCode) newFrame(caller, up *frame) *frame {
 		gas:   make([]*garr, p.nGAs),
 		dobjs: make([]*dobj, p.nDs),
 		das:   make([][]*dobj, p.nDAs),
+		acvs:  make([]cv, p.nACVs),
 		ptrs:  make([]*sref, p.nPtrs),
 		up:    up,
 	}
@@ -2403,7 +2406,7 @@ func (c *compiler) call(s *syntax.Call) (stmtFn, error) {
 
 func (c *compiler) allocate(a *syntax.Allocate) (stmtFn, error) {
 	if a.Type != nil || len(a.Specs) > 0 {
-		return nil, c.errf(a, "only plain allocate(name(extents)) and deallocate(name) are supported")
+		return c.allocateSpecs(a)
 	}
 	var fns []stmtFn
 	for _, o := range a.Objects {
@@ -2414,8 +2417,8 @@ func (c *compiler) allocate(a *syntax.Allocate) (stmtFn, error) {
 			fns = append(fns, allocScalarPtr(acc, p.k, o.(*syntax.Ident).Name, a.Dealloc))
 			continue
 		}
-		// an allocatable array component of derived type
-		if fn, ok, err := c.allocateDAComp(a, o); err != nil {
+		// an allocatable of derived type: a variable or an array component
+		if fn, ok, err := c.allocateD(a, o, nil, false); err != nil {
 			return nil, err
 		} else if ok {
 			fns = append(fns, fn)

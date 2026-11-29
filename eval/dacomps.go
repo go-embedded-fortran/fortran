@@ -136,15 +136,11 @@ func (c *compiler) daCompOf(comp *syntax.Component) (x *ex, dc *dcomp, i int, ok
 // daCompEx is the array component i of the objects o: reading one that is not
 // allocated is an error, as it is undefined (F2018 9.7.1.3).
 func daCompEx(o func(*frame) *dobj, dc *dcomp, i int) *ex {
-	name, alloc := dc.name, dc.alloc
+	if dc.alloc {
+		return compLoc(o, dc, i).read()
+	}
 	return &ex{k: kDA, slot: -1, dt: dc.dt, rank: 1,
-		da: func(f *frame) []*dobj {
-			a := o(f).v[i].da
-			if a == nil && alloc {
-				fail(f, "the allocatable component %s is not allocated", name)
-			}
-			return a
-		},
+		da:  func(f *frame) []*dobj { return o(f).v[i].da },
 		dlb: func(f *frame) int64 { return o(f).v[i].dlb }}
 }
 
@@ -178,21 +174,16 @@ func (c *compiler) daElementOf(n *syntax.Index, x *ex, name string) (*ex, error)
 // the bounds of the value; otherwise the elements are assigned in place, from
 // a copy of the value (it may be the component itself).
 func (c *compiler) assignDAComp(at syntax.Node, o func(*frame) *dobj, dc *dcomp, i int, rhs *ex) (stmtFn, error) {
+	if dc.alloc {
+		return compLoc(o, dc, i).assign(c, at, rhs)
+	}
 	if rhs.k != kDA || rhs.dt != dc.dt {
 		return nil, c.errf(at, "this assignment to the array component %s is not supported yet", dc.name)
 	}
-	src, slb, t, alloc := rhs.da, rhs.dlb, dc.dt, dc.alloc
+	src, t := rhs.da, dc.dt
 	return func(f *frame) {
-		obj := o(f)
-		v := &obj.v[i]
 		s := src(f)
-		if alloc && (v.da == nil || len(v.da) != len(s)) {
-			na, lb := copyObjs(f, t, obj.own, s), slb(f)
-			freeObjs(f, obj.own, v.da)
-			v.da, v.dlb = na, lb
-			return
-		}
-		assignObjs(f, t, v.da, s)
+		assignObjs(f, t, o(f).v[i].da, s)
 	}, nil
 }
 
@@ -208,93 +199,17 @@ func assignObjs(f *frame, t *dtype, dst, src []*dobj) {
 	}
 }
 
-// allocateDAComp compiles ALLOCATE(x%name(lo:hi)) and DEALLOCATE(x%name) of an
-// allocatable array component of derived type; ok is false when o is not one.
-func (c *compiler) allocateDAComp(a *syntax.Allocate, o syntax.Expr) (fn stmtFn, ok bool, err error) {
-	var base syntax.Expr = o
-	ix, isIx := o.(*syntax.Index)
-	if isIx {
-		base = ix.X
-	}
-	comp, isComp := base.(*syntax.Component)
-	if !isComp {
-		return nil, false, nil
-	}
-	x, dc, i, ok, err := c.daCompOf(comp)
+// allocatedD compiles ALLOCATED(x) of an allocatable of derived type, a
+// variable or an array component (dalloc.go); ok is false when arg is not one.
+func (c *compiler) allocatedD(n *syntax.Index, arg syntax.Expr) (*ex, bool, error) {
+	l, ix, ok, err := c.dalloc(arg)
 	if err != nil || !ok {
-		return nil, false, err
+		return nil, ok, err
 	}
-	if !dc.alloc {
-		return nil, true, c.errf(o, "%s is not allocatable", dc.name)
+	if ix != nil {
+		return nil, true, c.errf(n, "allocated takes the whole of %s, not an element", l.name)
 	}
-	obj, name, t := x.d, dc.name, dc.dt
-	if a.Dealloc {
-		if isIx {
-			return nil, true, c.errf(o, "deallocate takes the name of %s, without bounds", name)
-		}
-		return func(f *frame) {
-			p := obj(f)
-			if p.v[i].da == nil {
-				fail(f, "the allocatable component %s is not allocated", name)
-			}
-			freeObjs(f, p.own, p.v[i].da)
-			p.v[i].da = nil
-		}, true, nil
-	}
-	if !isIx || len(ix.Args) != 1 || ix.Args[0].Value == nil || ix.Args[0].Keyword != "" {
-		return nil, true, c.errf(o, "%s has rank 1", name)
-	}
-	var lo, hi intFn
-	if tr, ok := ix.Args[0].Value.(*syntax.Triplet); ok {
-		if tr.Hi == nil || tr.Stride != nil {
-			return nil, true, c.errf(o, "bad bounds")
-		}
-		if tr.Lo != nil {
-			if lo, err = c.intExpr(tr.Lo); err != nil {
-				return nil, true, err
-			}
-		}
-		hi, err = c.intExpr(tr.Hi)
-	} else {
-		hi, err = c.intExpr(ix.Args[0].Value)
-	}
-	if err != nil {
-		return nil, true, err
-	}
-	return func(f *frame) {
-		p := obj(f)
-		if p.v[i].da != nil {
-			fail(f, "the allocatable component %s is already allocated", name)
-		}
-		l := int64(1)
-		if lo != nil {
-			l = lo(f)
-		}
-		h := hi(f)
-		n, ok := daExtent(l, h)
-		if !ok {
-			fail(f, "array extent %d:%d of %s is out of range", l, h, name)
-		}
-		p.v[i].da, p.v[i].dlb = newObjs(f, t, p.own, n), l
-	}, true, nil
-}
-
-// allocatedDAComp compiles ALLOCATED(x%name) of an array component of derived
-// type; ok is false when arg is not one.
-func (c *compiler) allocatedDAComp(n *syntax.Index, arg syntax.Expr) (*ex, bool, error) {
-	comp, isComp := arg.(*syntax.Component)
-	if !isComp {
-		return nil, false, nil
-	}
-	x, dc, i, ok, err := c.daCompOf(comp)
-	if err != nil || !ok {
-		return nil, false, err
-	}
-	if !dc.alloc {
-		return nil, true, c.errf(n, "allocated needs an allocatable array, and %s is not allocatable", dc.name)
-	}
-	obj := x.d
-	return &ex{k: kLog, slot: -1, b: func(f *frame) bool { return obj(f).v[i].da != nil }}, true, nil
+	return l.allocated(), true, nil
 }
 
 // daArrayCons compiles [v1, v2, ...] of derived type (F2018 7.8): each item is
