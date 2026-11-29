@@ -459,7 +459,10 @@ func (c *compiler) declD(ss *sema.Symbol, e syntax.Node, s *sym, init syntax.Exp
 		c.syms[ss] = s
 		return nil
 	}
-	if ss.Rank != 1 || ss.Flags&sema.FDummy != 0 || len(ss.Dims) != 1 {
+	if ss.Rank == 1 && len(ss.Dims) == 1 && ss.Flags&sema.FDummy != 0 {
+		return c.declDADummy(ss, e, s)
+	}
+	if ss.Rank != 1 || len(ss.Dims) != 1 {
 		return c.errf(e, "only fixed-size rank-1 arrays of derived type are supported yet")
 	}
 	dm := ss.Dims[0]
@@ -500,9 +503,14 @@ func (c *compiler) daIdent(id *syntax.Ident, s *sym) (*ex, error) {
 		return x, nil
 	}
 	slot, lb := s.slot, s.dlb
+	dlb := func(*frame) int64 { return lb }
+	if s.dlbDyn {
+		at := s.dlbAt
+		dlb = func(f *frame) int64 { return f.at(h).ints[at] }
+	}
 	return &ex{k: kDA, slot: -1, dt: s.dt, rank: 1, v: s,
 		da:  func(f *frame) []*dobj { return f.at(h).das[slot] },
-		dlb: func(*frame) int64 { return lb }}, nil
+		dlb: dlb}, nil
 }
 
 // daElement compiles pts(i): an element of an array of derived type, a live
