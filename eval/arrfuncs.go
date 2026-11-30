@@ -151,11 +151,19 @@ func (c *compiler) arrIntrinsic(n *syntax.Index, name string, tv sema.TV, formal
 		if args[1] != nil {
 			dim = args[1].i
 		}
+		// a dimension of zero extent has the bounds 1 and 0 (F2018 16.9.109
+		// and 16.9.196: "Otherwise ... the result value is 1", "... equal to
+		// the number of elements in dimension DIM"), whatever was declared
 		pick := func(f *frame, a *garr, d int) int64 {
-			switch name {
-			case "size":
+			switch {
+			case name == "size":
 				return int64(a.ext[d])
-			case "lbound":
+			case a.ext[d] == 0:
+				if name == "lbound" {
+					return 1
+				}
+				return 0
+			case name == "lbound":
 				return a.lb[d]
 			}
 			return a.lb[d] + int64(a.ext[d]) - 1

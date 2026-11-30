@@ -146,6 +146,9 @@ func TestAllocatableDerivedRefusals(t *testing.T) {
 		"dummy refused hi":  {decl + "type(pt) :: w(2)\n  call s((1d0, 0d0), w)\ncontains\n  subroutine s(c, a)\n    complex(8) :: c\n    type(pt) :: a(int(abs(tan(c))))\n  end subroutine s", "tan of a complex argument"},
 		"dummy refused lo":  {decl + "type(pt) :: w(2)\n  call s((1d0, 0d0), w)\ncontains\n  subroutine s(c, a)\n    complex(8) :: c\n    type(pt) :: a(int(abs(tan(c))):2)\n  end subroutine s", "tan of a complex argument"},
 		"dummy dim stmt":    {decl + "type(pt) :: w(2)\n  call s(2, w)\ncontains\n  subroutine s(n, a)\n    integer :: n\n    type(pt) :: a\n    dimension a(n)\n  end subroutine s", "bounds that are not constant need to be in its type declaration"},
+		"real dim stmt":     {"real :: w(2)\n  call s(2, w)\ncontains\n  subroutine s(n, a)\n    integer :: n\n    real :: a\n    dimension a(n:)\n  end subroutine s", "bounds that are not constant need to be in its type declaration"},
+		"real refused hi":   {"real :: w(2)\n  call s((1d0, 0d0), w)\ncontains\n  subroutine s(c, a)\n    complex(8) :: c\n    real :: a(int(abs(tan(c))))\n  end subroutine s", "tan of a complex argument"},
+		"real refused lo":   {"real :: w(2)\n  call s((1d0, 0d0), w)\ncontains\n  subroutine s(c, a)\n    complex(8) :: c\n    real :: a(int(abs(tan(c))):2)\n  end subroutine s", "tan of a complex argument"},
 		"dummy dim stmt lo": {decl + "type(pt) :: w(2)\n  call s(2, w)\ncontains\n  subroutine s(n, a)\n    integer :: n\n    type(pt) :: a\n    dimension a(n:)\n  end subroutine s", "bounds that are not constant need to be in its type declaration"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -172,6 +175,7 @@ func TestAllocatableDerivedRefusals(t *testing.T) {
 		"subscript past":    {decl + "type(pt), allocatable :: a(:)\n  allocate (a(0:1))\n  a(2)%x = 1", "subscript 1 of a is 2, outside 0:1"},
 		"dummy too long":    {decl + "type(pt) :: w(2)\n  call s(3, w)\ncontains\n  subroutine s(n, a)\n    integer :: n\n    type(pt) :: a(n)\n  end subroutine s", "dummy array a has 3 elements, more than the 2 of its actual argument"},
 		"dummy huge":        {decl + "type(pt) :: w(2)\n  call s(4000000000_8, w)\ncontains\n  subroutine s(n, a)\n    integer(8) :: n\n    type(pt) :: a(n)\n  end subroutine s", "dummy array a: extent out of range"},
+		"real dummy huge":   {"real :: w(2)\n  call s(4000000000_8, w)\ncontains\n  subroutine s(n, a)\n    integer(8) :: n\n    real :: a(n)\n  end subroutine s", "dummy array a: extent out of range"},
 		"dummy subscript":   {decl + "type(pt) :: w(2)\n  call s(w)\ncontains\n  subroutine s(a)\n    type(pt) :: a(0:)\n    a(2)%x = 1\n  end subroutine s", "subscript 1 of a is 2, outside 0:1"},
 	} {
 		t.Run(name, func(t *testing.T) {

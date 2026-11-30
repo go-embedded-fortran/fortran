@@ -12,7 +12,13 @@ program ds1
   call t(w, w)
   call u(k, 1)
   call ex(w, 3)
+  call z(w)
 contains
+  subroutine z(a)
+    real :: a(5:2)
+    print *, size(a), lbound(a, 1), ubound(a, 1)
+  end subroutine z
+
   subroutine s(m, a, b)
     integer :: m
     real :: a(m:5), b(0:)

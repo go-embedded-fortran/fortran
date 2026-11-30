@@ -85,10 +85,9 @@ func (c *compiler) explicitShapeDummy(ss *sema.Symbol, e syntax.Node, s *sym) er
 	}
 	slot, name := s.slot, ss.Name
 	c.cur.init = append(c.cur.init, func(f *frame) {
+		// never nil: bind reads the actual's shape to make it, and an optional
+		// dummy array is refused
 		g := f.gas[slot]
-		if g == nil {
-			fail(f, "dummy array %s has no actual argument", name)
-		}
 		lb := make([]int64, rank)
 		for d := range rank {
 			lb[d] = los[d](f)

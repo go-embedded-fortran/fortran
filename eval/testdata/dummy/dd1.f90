@@ -45,7 +45,7 @@ contains
 
   subroutine fixed(a)
     type(pt), intent(in) :: a(2:3)
-    print *, 'fixed', lbound(a, 1), a(2)%x, a(3)%x
+    print *, 'fixed', lbound(a, 1), ubound(a, 1), size(a), a(2)%x, a(3)%x
   end subroutine
 
   subroutine span(m, n, a)
