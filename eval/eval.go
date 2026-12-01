@@ -373,7 +373,9 @@ type sym struct {
 	clen   int64  // the declared length of a character variable; -1 assumed (character(*)), -2 deferred (len=:)
 	dt     *dtype // the type of a derived-type variable
 	dlb    int64  // the lower bound of an array of derived type
-	cdyn   bool   // the length is an expression evaluated when the unit starts, kept in ints[clslot]
+	dlbDyn bool   // a dummy array of derived type: its lower bound is ints[dlbAt]
+	dlbAt  int
+	cdyn   bool // the length is an expression evaluated when the unit starts, kept in ints[clslot]
 	clslot int
 	// an optional dummy argument: ints[pres] is 1 when it is present (F2018
 	// 15.5.2.12); a frame starts with 0, so a call sets it for a present actual

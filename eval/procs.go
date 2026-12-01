@@ -593,6 +593,8 @@ func (c *compiler) bind(at syntax.Node, ps *sym, intent string, a syntax.Expr) (
 			}
 		}
 		return b, nil
+	case kDA:
+		return c.bindDA(a, v, ps)
 	case kGA:
 		// the dummy shares the actual's elements, with lower bounds 1; only a
 		// whole array (or a value that is not defined) can be shared
