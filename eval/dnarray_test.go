@@ -3,6 +3,8 @@ package eval
 import (
 	"strings"
 	"testing"
+
+	"github.com/go-embedded-fortran/fortran/syntax"
 )
 
 // TestDerivedArraysRankNRefusals pins what dnarray.go does not take: each is
@@ -51,5 +53,65 @@ func TestDerivedArraysRankNRefusals(t *testing.T) {
 				t.Fatalf("failed for another reason: %v", err)
 			}
 		})
+	}
+}
+
+// TestDerivedArrayRankNGuards drives the refusals the analyser makes first, and
+// the one a symbol of another program unit would reach: a name that is not in
+// the frames of the unit, a wrong subscript count, a keyword or an absent
+// subscript, and a component the type does not have.
+func TestDerivedArrayRankNGuards(t *testing.T) {
+	f, err := syntax.Parse("g.f90", []byte("end\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &compiler{file: f, cur: &procCode{}}
+	own := &sym{k: kDN, rank: 2, owner: c.cur, dlbs: []int64{1, 1}, dexts: []int{2, 2}, dt: &dtype{name: "pt", idx: map[string]int{}}}
+	foreign := &sym{k: kDN, rank: 2, owner: &procCode{}, dt: own.dt}
+	id := &syntax.Ident{Name: "a"}
+	if _, err := c.dnIdent(id, foreign); err == nil || !strings.Contains(err.Error(), "another program unit") {
+		t.Errorf("a variable of another program unit: %v", err)
+	}
+	if _, err := c.dnElement(&syntax.Index{}, id, foreign); err == nil || !strings.Contains(err.Error(), "another program unit") {
+		t.Errorf("an element of a variable of another program unit: %v", err)
+	}
+	one := syntax.Arg{Value: &syntax.IntLit{Text: "1"}}
+	for name, c2 := range map[string]struct {
+		args []syntax.Arg
+		want string
+	}{
+		"one subscript":  {[]syntax.Arg{one}, "has rank 2"},
+		"three":          {[]syntax.Arg{one, one, one}, "has rank 2"},
+		"keyword first":  {[]syntax.Arg{{Keyword: "i", Value: one.Value}, one}, "not an expression"},
+		"no value first": {[]syntax.Arg{{}, one}, "not an expression"},
+	} {
+		if _, err := c.dnElement(&syntax.Index{Args: c2.args}, id, own); err == nil || !strings.Contains(err.Error(), c2.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	x, err := c.dnIdent(id, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.dnComponent(&syntax.Component{Name: syntax.Ident{Name: "zz"}}, x); err == nil || !strings.Contains(err.Error(), "has no component zz") {
+		t.Errorf("an unknown component: %v", err)
+	}
+}
+
+// TestDerivedArrayRankNShapes: two shapes that differ are refused even though
+// the analyser has already refused them for constant bounds.
+func TestDerivedArrayRankNShapes(t *testing.T) {
+	f, err := syntax.Parse("g.f90", []byte("end\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &compiler{file: f, cur: &procCode{}}
+	dt := &dtype{name: "pt"}
+	mk := func(exts ...int) *ex { return &ex{k: kDN, dt: dt, rank: len(exts), dexts: exts} }
+	if _, err := c.assignDN(&syntax.Ident{}, mk(2, 3), mk(2, 4)); err == nil || !strings.Contains(err.Error(), "not conformable") {
+		t.Errorf("shapes (2 3) and (2 4): %v", err)
+	}
+	if _, err := c.assignDN(&syntax.Ident{}, mk(2, 3), mk(2, 3)); err != nil {
+		t.Errorf("equal shapes: %v", err)
 	}
 }
