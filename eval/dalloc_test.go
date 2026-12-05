@@ -37,6 +37,13 @@ func TestDummyArrays(t *testing.T) {
 	runGolden(t, "testdata/dummy/", "dd1", "ds1")
 }
 
+// TestDerivedArraysRankN runs testdata/darr/*.f90 as TestDummyArrays does:
+// dn1, local arrays of derived type of rank 2 and 3 (dnarray.go) — bounds,
+// elements, array element order, a%c, assignment, a dimension of no elements.
+func TestDerivedArraysRankN(t *testing.T) {
+	runGolden(t, "testdata/darr/", "dn1")
+}
+
 // runGolden runs dir+name+".f90" for each name and compares its output with
 // dir+name+".want".
 func runGolden(t *testing.T, dir string, names ...string) {

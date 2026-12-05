@@ -70,6 +70,9 @@ func (c *compiler) arrIntrinsic(n *syntax.Index, name string, tv sema.TV, formal
 		args[at] = v
 	}
 	for i, a := range args {
+		if a != nil && a.k == kDN && name != "size" && name != "lbound" && name != "ubound" && name != "shape" {
+			return nil, c.errf(n, "%s of an array of derived type of rank %d is not supported yet", name, a.rank)
+		}
 		if a != nil && a.k == kArr && !(name == "dot_product" && tv.Type.Basic == sema.Complex) { // cplxDot reads it (numArr)
 			return nil, c.errf(n, "%s of a real(8) array of the kernels' kind (declared with bounds 1) is not supported yet", name)
 		}
@@ -104,6 +107,9 @@ func (c *compiler) arrIntrinsic(n *syntax.Index, name string, tv sema.TV, formal
 		}
 		if args[i] != nil && args[i].k == kDA {
 			return daShape(args[i]), nil
+		}
+		if args[i] != nil && args[i].k == kDN {
+			return dnShape(args[i]), nil
 		}
 		return arrArg(i)
 	}

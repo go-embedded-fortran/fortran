@@ -462,8 +462,11 @@ func (c *compiler) declD(ss *sema.Symbol, e syntax.Node, s *sym, init syntax.Exp
 	if ss.Rank == 1 && len(ss.Dims) == 1 && ss.Flags&sema.FDummy != 0 {
 		return c.declDADummy(ss, e, s)
 	}
+	if ss.Rank > 1 {
+		return c.declDN(ss, e, s, init)
+	}
 	if ss.Rank != 1 || len(ss.Dims) != 1 {
-		return c.errf(e, "only fixed-size rank-1 arrays of derived type are supported yet")
+		return c.errf(e, "only fixed-size arrays of derived type are supported yet")
 	}
 	dm := ss.Dims[0]
 	if !dm.HiKnown || dm.Deferred || dm.Assumed || init != nil {
@@ -587,6 +590,8 @@ func (c *compiler) component(n *syntax.Component) (*ex, error) {
 			}
 			return g
 		}}, nil
+	case kDN:
+		return c.dnComponent(n, x)
 	}
 	return nil, c.errf(n, "the component of something that is not a derived-type object")
 }
@@ -644,6 +649,9 @@ func (c *compiler) assignDerived(at syntax.Node, lhs syntax.Expr, rhs *ex) (stmt
 	}
 	if dst.k == kGA {
 		return c.assignGA(at, lhs, rhs, nil)
+	}
+	if dst.k == kDN {
+		return c.assignDN(at, dst, rhs)
 	}
 	if dst.k == kDA {
 		// a whole array of derived type of fixed size (a variable)

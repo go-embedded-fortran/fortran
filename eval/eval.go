@@ -346,6 +346,7 @@ const (
 	kSA   // a character array (strarrays.go): a garr of et kStr
 	kCplx // a complex scalar (complex.go): two real slots
 	kCA   // a complex array (cplxarrays.go): a garr of et kCplx
+	kDN   // a local array of derived type of rank 2 or more, fixed shape (dnarray.go); no site that handles kDA sees it
 )
 
 type strFn func(*frame) string
@@ -375,7 +376,9 @@ type sym struct {
 	dlb    int64  // the lower bound of an array of derived type
 	dlbDyn bool   // a dummy array of derived type: its lower bound is ints[dlbAt]
 	dlbAt  int
-	cdyn   bool // the length is an expression evaluated when the unit starts, kept in ints[clslot]
+	dlbs   []int64 // an array of derived type of rank 2 or more (kDN): the lower bounds
+	dexts  []int   // and the extents of its dimensions
+	cdyn   bool    // the length is an expression evaluated when the unit starts, kept in ints[clslot]
 	clslot int
 	// an optional dummy argument: ints[pres] is 1 when it is present (F2018
 	// 15.5.2.12); a frame starts with 0, so a call sets it for a present actual
@@ -405,7 +408,11 @@ type ex struct {
 	d   func(*frame) *dobj   // a derived-type object (a live reference)
 	da  func(*frame) []*dobj // an array of derived type
 	dlb func(*frame) int64   // its lower bound
-	dt  *dtype
+	// dlbs and dexts are the bounds and extents of a kDN array (da holds its
+	// elements in array element order, F2018 9.5.3.2)
+	dlbs  []int64
+	dexts []int
+	dt    *dtype
 	// kd is the kind parameter of an integer or real value (0 for 8 or none):
 	// a real(4) result is rounded to single precision after each operation, an
 	// integer(1|2|4) result wraps.
@@ -685,6 +692,8 @@ func (c *compiler) kindOf(at syntax.Node, t sema.Type, rank int) (kind, error) {
 		return kD, nil
 	case t.Basic == sema.Derived && t.Der != nil && rank == 1:
 		return kDA, nil
+	case t.Basic == sema.Derived && t.Der != nil && rank > 1 && rank <= MaxRank:
+		return kDN, nil
 	case t.Basic == sema.Real:
 		return 0, c.errf(at, "real(%d) is not supported: only real(4) and real(8)", t.Kind)
 	default:
@@ -1171,6 +1180,9 @@ func (c *compiler) expr(n syntax.Expr) (*ex, error) {
 		// function result) refuses here rather than as an internal error
 		return nil, c.errf(n, "this character array expression is not supported yet")
 	}
+	if want == kDN && e.k != kDN {
+		return nil, c.errf(n, "an expression of rank %d of derived type %s is not supported yet (only a local array variable)", tv.Rank, tv.Type)
+	}
 	if e.k != want || ((want == kArr || want == kGA) && e.rank != tv.Rank) {
 		return nil, c.errf(n, "internal error: the evaluator compiled a %d (rank %d) where the analyser typed %s (rank %d)", e.k, e.rank, tv.Type, tv.Rank)
 	}
@@ -1275,6 +1287,8 @@ func (c *compiler) ident(n *syntax.Ident) (*ex, error) {
 		return c.objIdent(n, s)
 	case kDA:
 		return c.daIdent(n, s)
+	case kDN:
+		return c.dnIdent(n, s)
 	case kSA:
 		return c.saIdent(n, s)
 	case kCA:
@@ -1664,6 +1678,9 @@ func (c *compiler) index(n *syntax.Index, tv sema.TV) (*ex, error) {
 	}
 	if s.k == kDA {
 		return c.daElement(n, id, s)
+	}
+	if s.k == kDN {
+		return c.dnElement(n, id, s)
 	}
 	if s.k == kSA {
 		return c.saIndex(n, id, s)
@@ -2189,7 +2206,7 @@ func (c *compiler) assign(s *syntax.Assignment) (stmtFn, error) {
 		if sy.ga {
 			return c.assignGA(s, l, rhs, nil)
 		}
-		if sy.k == kD || sy.k == kDA {
+		if sy.k == kD || sy.k == kDA || sy.k == kDN {
 			return c.assignDerived(s, l, rhs)
 		}
 		if sy.k == kArr {
@@ -2213,7 +2230,7 @@ func (c *compiler) assign(s *syntax.Assignment) (stmtFn, error) {
 			return nil, c.errf(l, "unsupported assignment target")
 		}
 		sy, _, err := c.symOf(id)
-		if err == nil && sy.k == kDA {
+		if err == nil && (sy.k == kDA || sy.k == kDN) {
 			return c.assignDerived(s, l, rhs)
 		}
 		if err == nil && sy.k == kSA {
