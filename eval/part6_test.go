@@ -31,7 +31,7 @@ func TestDerivedRefusals(t *testing.T) {
 		"print allocatable component": "module m\n  type t\n    integer, allocatable :: a(:)\n  end type t\nend module m\nprogram p\n  use m\n  implicit none\n  type(t) :: x\n  print *, x\nend program p\n",
 		"extension":                   "module m\n  type t\n    integer :: a\n  end type t\n  type, extends(t) :: u\n    integer :: b\n  end type u\nend module m\nprogram p\n  use m\n  implicit none\n  type(u) :: x\n  x%b = 1\nend program p\n",
 		"pointer component":           "module m\n  type t\n    integer, pointer :: a\n  end type t\nend module m\nprogram p\n  use m\n  implicit none\n  type(t) :: x\nend program p\n",
-		"array of arrays":             "module m\n  type t\n    integer :: a\n  end type t\nend module m\nprogram p\n  use m\n  implicit none\n  type(t) :: x(2, 2)\nend program p\n",
+		"section of rank 2":           "module m\n  type t\n    integer :: a\n  end type t\nend module m\nprogram p\n  use m\n  implicit none\n  type(t) :: x(2, 2)\n  print *, x(1:2, 1)\nend program p\n",
 		"wrong constructor":           "module m\n  type t\n    integer :: a\n  end type t\nend module m\nprogram p\n  use m\n  implicit none\n  type(t) :: x\n  x = t(1, 2)\nend program p\n",
 	} {
 		t.Run(name, func(t *testing.T) {

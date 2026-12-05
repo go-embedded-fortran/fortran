@@ -46,6 +46,7 @@ var runtimeAllocs = map[string]struct {
 	"arrays.go:resolve":                         {8, "charged: a triplet's subscripts and a section's offsets are peeked before they are made, and the statement resets its temporaries (assignGA sets c.tmps for a section target); dims and the counters are rank-sized; an element (scalar subscripts) allocates no list"},
 	"arrfuncs.go:compiler.arrIntrinsic":         {11, "bounded: extent, order, stride and index lists, one entry per dimension (reshape checks the shape's size against the result rank first); results are newGarr, peeked; pack copies into its result, no intermediate list"},
 	"arrfuncs.go:compiler.elementalGA":          {2, "bounded: one array per argument (source); the result is newGarr, peeked"},
+	"dnarray.go:dnShape":                        {2, "bounded: copies of lb and ext, MaxRank entries each; the array holds no elements (a shape for SIZE, LBOUND, UBOUND and SHAPE)"},
 	"strarrays.go:acc.addStr":                   {1, "charged: each growth of the constructor's backing array is peeked before the append makes it (2x the old capacity, 16 bytes a string header), as acc.add"},
 	"strarrays.go:compiler.declSA":              {2, "bounded: copies of lb and ext (rank); the array is newStrGarr, peeked, then retained by its frame"},
 	"strarrays.go:newStrGarr":                   {2, "charged: peek(strGarrBytes(n, clen)) before the element slice and the one shared blank of clen bytes are made"},

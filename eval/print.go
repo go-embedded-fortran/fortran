@@ -225,8 +225,8 @@ func (c *compiler) printItem(it syntax.Expr) (item, error) {
 		}
 		fn := x.d
 		return func(f *frame, l []rt.Val) []rt.Val { return fn(f).vals(f, l) }, nil
-	case kDA:
-		// an array of derived type: its elements in order, each as above
+	case kDA, kDN:
+		// an array of derived type: its elements in array element order, each as above
 		if x.dt.hasAlloc() {
 			return nil, c.errf(it, "a derived type with allocatable components needs defined input/output to be transferred (F2018 12.6.4.8.2)")
 		}
