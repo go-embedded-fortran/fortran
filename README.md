@@ -266,6 +266,7 @@ is provisioned.
 | `foracle parse-bench --dir D` | parse throughput against `gfortran -fsyntax-only` on the largest files both accept; refused above load 8 |
 | `foracle sema-rate --dir D` | parses and analyses every file with `syntax` and `sema` and compares with `gfortran -fsyntax-only` (see "Semantic analysis") |
 | `foracle run-rate --dir D` | runs every `dg-do run` file with `eval` and with gfortran and compares stdout, stderr and exit status (see "The execution differential") |
+| `foracle run-rate-diff OLD.tsv NEW.tsv` | compares two `run-rate --out` files by file name: one block per class transition, files on one side only, then `left identical: K` or `none left identical`; exit 1 if a file left identical, 2 on a read or parse error |
 | `foracle toolchain --home H [--flang]` | installs the pinned toolchain |
 | `foracle version` | prints the pinned versions and whether the toolchain was found |
 

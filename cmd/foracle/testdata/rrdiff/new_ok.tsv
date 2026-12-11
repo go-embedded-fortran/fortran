@@ -1,0 +1,6 @@
+a.f90	identical	ok
+b.f90	differs	stdout
+c.f90	identical	ok
+d.f90	differs	stdout
+e.f90	skipped	fixed form
+fresh.f90	both-failed	error stop
