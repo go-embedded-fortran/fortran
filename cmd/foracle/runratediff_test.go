@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,7 +79,7 @@ func TestReadRunRateErrors(t *testing.T) {
 		})
 	}
 	m, err := readRunRate("testdata/rrdiff/nosuch.tsv")
-	if m != nil || err == nil || !strings.Contains(err.Error(), "no such file") {
+	if m != nil || !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("%v %v", m, err)
 	}
 	f := filepath.Join(t.TempDir(), "t.tsv")
