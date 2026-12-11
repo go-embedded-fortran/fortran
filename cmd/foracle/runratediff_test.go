@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -52,6 +54,38 @@ func TestRunRateDiff(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReadRunRateErrors(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"unknown class", "a.f90\tbogus\tx\n", "t.tsv:1: unknown class \"bogus\""},
+		{"empty path", "\tidentical\tx\n", "t.tsv:1: want path"},
+		{"two fields", "a.f90\tidentical\n", "t.tsv:1: want path"},
+		{"line 2", "a.f90\tidentical\tx\n\n", "t.tsv:2: want path"},
+		{"line too long", "a.f90\tidentical\t" + strings.Repeat("x", 17<<20) + "\n", "t.tsv: bufio.Scanner: token too long"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := filepath.Join(t.TempDir(), "t.tsv")
+			if err := os.WriteFile(f, []byte(tc.body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := readRunRate(f)
+			if err == nil || !strings.Contains(strings.ReplaceAll(err.Error(), filepath.Dir(f)+"/", ""), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+	m, err := readRunRate("testdata/rrdiff/nosuch.tsv")
+	if m != nil || err == nil || !strings.Contains(err.Error(), "no such file") {
+		t.Fatalf("%v %v", m, err)
+	}
+	f := filepath.Join(t.TempDir(), "t.tsv")
+	if err := os.WriteFile(f, []byte("a.f90\tdiffers\tnote\twith tab\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := readRunRate(f); err != nil || m["a.f90"] != "differs" {
+		t.Fatalf("%v %v", m, err)
 	}
 }
 
