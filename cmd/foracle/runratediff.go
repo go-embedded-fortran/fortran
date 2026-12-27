@@ -54,7 +54,12 @@ func diffRunRate(w io.Writer, oldM, newM map[string]string) []string {
 	for f, oc := range oldM {
 		nc, ok := newM[f]
 		if !ok {
-			groups["only in OLD"] = append(groups["only in OLD"], f)
+			if oc == "identical" {
+				groups["identical -> absent"] = append(groups["identical -> absent"], f)
+				left = append(left, f)
+			} else {
+				groups["only in OLD"] = append(groups["only in OLD"], f)
+			}
 			continue
 		}
 		if oc == nc {
@@ -104,26 +109,38 @@ func runRateDiffCmd() *cobra.Command {
 by position. Prints "read N and M files", then one block per (old class ->
 new class) transition with the sorted files, ordered by transition name, then
 the files present on one side only ("only in OLD", "only in NEW"), then
-"left identical: K" with the files, or "none left identical".
+"left identical: K" with the files, or "none left identical". A file identical
+in OLD and absent from NEW counts as left identical ("identical -> absent").
 
 Exit status: 0 if no file left identical, 1 if some did (the regression
-signal, so a script can gate on it), 2 on a read or parse error: a malformed
-line, an unknown class or a repeated path is an error naming file:line.`,
-		Args: cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceErrors = true
-			oldM, err := readRunRate(args[0])
-			if err == nil {
-				var newM map[string]string
-				if newM, err = readRunRate(args[1]); err == nil {
-					if left := diffRunRate(cmd.OutOrStdout(), oldM, newM); len(left) > 0 {
-						return exitCode(1)
-					}
-					return nil
-				}
+signal, so a script can gate on it), 2 on a usage error or a read or parse
+error: wrong argument count, an empty file (a side that read nothing is not a
+result), a malformed line, an unknown class or a repeated path (named
+file:line).`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if err := cobra.ExactArgs(2)(cmd, args); err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "foracle run-rate-diff:", err)
+				return exitCode(2)
 			}
-			fmt.Fprintln(cmd.ErrOrStderr(), "foracle run-rate-diff:", err)
-			return exitCode(2)
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var ms [2]map[string]string
+			for i, a := range args {
+				m, err := readRunRate(a)
+				if err == nil && len(m) == 0 {
+					err = fmt.Errorf("%s: no file read: an empty side is not a result", a)
+				}
+				if err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "foracle run-rate-diff:", err)
+					return exitCode(2)
+				}
+				ms[i] = m
+			}
+			if left := diffRunRate(cmd.OutOrStdout(), ms[0], ms[1]); len(left) > 0 {
+				return exitCode(1)
+			}
+			return nil
 		},
 	}
 }

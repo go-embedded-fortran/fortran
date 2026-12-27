@@ -24,8 +24,12 @@ func TestRunRateDiff(t *testing.T) {
 				"refused-by-us -> differs: 1\n  b.f90\n", "refused-by-us -> identical: 1\n  a.f90\n",
 				"none left identical\n"}, nil},
 		{"left identical", []string{d + "old.tsv", d + "new_left.tsv"}, 1,
-			[]string{"identical -> differs: 1\n  c.f90\n", "identical -> refused-by-us: 1\n  gone.f90\n",
-				"left identical: 2\n  c.f90\n  gone.f90\n"}, nil},
+			[]string{"identical -> differs: 1\n  c.f90\n", "skipped -> refused-by-us: 1\n  gone.f90\n",
+				"left identical: 1\n  c.f90\n"}, nil},
+		{"identical -> absent", []string{d + "old.tsv", d + "new_absent.tsv"}, 1,
+			[]string{"identical -> absent: 1\n  c.f90\n", "left identical: 1\n  c.f90\n"}, nil},
+		{"empty NEW", []string{d + "old.tsv", d + "empty.tsv"}, 2, nil, []string{"empty.tsv: no file read"}},
+		{"empty OLD", []string{d + "empty.tsv", d + "old.tsv"}, 2, nil, []string{"empty.tsv: no file read"}},
 		{"malformed", []string{d + "old.tsv", d + "malformed.tsv"}, 2, nil, []string{"malformed.tsv:2:"}},
 		{"duplicate", []string{d + "dup.tsv", d + "old.tsv"}, 2, nil, []string{"dup.tsv:2: duplicate file \"a.f90\""}},
 		{"missing file", []string{d + "old.tsv", d + "nosuch.tsv"}, 2, nil, []string{"nosuch.tsv"}},
@@ -100,7 +104,13 @@ func TestRunRateDiffOrder(t *testing.T) {
 }
 
 func TestRunRateDiffArgs(t *testing.T) {
-	if _, _, err := exec(t, "run-rate-diff", "one.tsv"); err == nil {
-		t.Fatal("one argument accepted")
+	for _, args := range [][]string{{"run-rate-diff", "one.tsv"}, {"run-rate-diff", "a", "b", "c"}, {"run-rate-diff"}} {
+		_, errs, err := exec(t, args...)
+		if e, ok := err.(exitCode); !ok || e != 2 {
+			t.Fatalf("%v: err = %v, want exit 2", args, err)
+		}
+		if !strings.Contains(errs, "foracle run-rate-diff:") {
+			t.Errorf("%v: stderr lacks the message: %q", args, errs)
+		}
 	}
 }
