@@ -112,7 +112,7 @@ func readSide(name string) (map[string]string, error) {
 }
 
 func runRateDiffCmd() *cobra.Command {
-	return &cobra.Command{
+	c := &cobra.Command{
 		Use: "run-rate-diff OLD.tsv NEW.tsv",
 		// The command prints its own message; the exit status is carried by
 		// exitCode, which cobra would otherwise echo as "Error: exit status N".
@@ -127,7 +127,7 @@ in OLD and absent from NEW counts as left identical ("identical -> absent").
 
 Exit status: 0 if no file left identical, 1 if some did (the regression
 signal, so a script can gate on it), 2 on a usage error or a read or parse
-error: wrong argument count, an empty file (a side that read nothing is not a
+error: wrong argument count, an unknown flag, an empty file (a side that read nothing is not a
 result), a malformed line, an unknown class or a repeated path (named
 file:line).`,
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -155,4 +155,11 @@ file:line).`,
 			return nil
 		},
 	}
+	// A flag error is a usage error: with SilenceErrors cobra would print
+	// nothing and exit 1, the "left identical" signal.
+	c.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		fmt.Fprintln(cmd.ErrOrStderr(), "foracle run-rate-diff:", err)
+		return exitCode(2)
+	})
+	return c
 }

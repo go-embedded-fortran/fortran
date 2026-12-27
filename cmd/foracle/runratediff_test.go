@@ -107,7 +107,7 @@ func TestRunRateDiffOrder(t *testing.T) {
 }
 
 func TestRunRateDiffArgs(t *testing.T) {
-	for _, args := range [][]string{{"run-rate-diff", "testdata/rrdiff/old.tsv", "testdata/rrdiff/new_ok.tsv", "testdata/rrdiff/new_ok.tsv"}, {"run-rate-diff", "one.tsv"}, {"run-rate-diff"}} {
+	for _, args := range [][]string{{"run-rate-diff", "testdata/rrdiff/old.tsv", "testdata/rrdiff/new_ok.tsv", "testdata/rrdiff/new_ok.tsv"}, {"run-rate-diff", "one.tsv"}, {"run-rate-diff"}, {"run-rate-diff", "--bogus", "testdata/rrdiff/old.tsv", "testdata/rrdiff/new_ok.tsv"}} {
 		_, errs, err := exec(t, args...)
 		if e, ok := err.(exitCode); !ok || e != 2 {
 			t.Fatalf("%v: err = %v, want exit 2", args, err)
