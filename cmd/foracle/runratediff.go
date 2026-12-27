@@ -136,17 +136,18 @@ file:line).`,
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			oldM, err := readSide(args[0])
+			var newM map[string]string
 			if err == nil {
-				var newM map[string]string
-				if newM, err = readSide(args[1]); err == nil {
-					if left := diffRunRate(cmd.OutOrStdout(), oldM, newM); len(left) > 0 {
-						return exitCode(1)
-					}
-					return nil
-				}
+				newM, err = readSide(args[1])
 			}
-			fmt.Fprintln(cmd.ErrOrStderr(), "foracle run-rate-diff:", err)
-			return exitCode(2)
+			if err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "foracle run-rate-diff:", err)
+				return exitCode(2)
+			}
+			if left := diffRunRate(cmd.OutOrStdout(), oldM, newM); len(left) > 0 {
+				return exitCode(1)
+			}
+			return nil
 		},
 	}
 }
