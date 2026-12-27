@@ -111,7 +111,7 @@ func readSide(name string) (map[string]string, error) {
 	return m, err
 }
 
-func runRateDiffCmd()*cobra.Command {
+func runRateDiffCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "run-rate-diff OLD.tsv NEW.tsv",
 		Short: "compare two run-rate --out files by file name: one block per class transition; exit 1 if a file left identical, 2 on a read or parse error",
