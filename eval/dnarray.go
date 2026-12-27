@@ -41,10 +41,8 @@ func (c *compiler) declDN(ss *sema.Symbol, e syntax.Node, s *sym, init syntax.Ex
 		if !ok {
 			return c.errf(e, "the array is too large")
 		}
-		// each extent is below MaxArrayElems/16 and n is kept below it: the
-		// product is below 2^56, no overflow
-		n *= x
-		if n > MaxArrayElems/16 {
+		var fits bool
+		if n, fits = boundedMul(n, x, MaxArrayElems/16); !fits {
 			return c.errf(e, "the array is too large")
 		}
 		lbs[d], exts[d] = lo, x
@@ -57,6 +55,18 @@ func (c *compiler) declDN(ss *sema.Symbol, e syntax.Node, s *sym, init syntax.Ex
 	})
 	c.syms[ss] = s
 	return nil
+}
+
+// boundedMul is n*x when it is at most lim, false otherwise, for n, x >= 0 and
+// lim > 0. The bound is tested BEFORE the product is formed: on a 32-bit int,
+// two extents below 2^24 can multiply past 2^31 and wrap to a small count that
+// would pass a check made afterwards, aliasing elements (4097*2^23 wraps to
+// 2^23). Generic so that a test can run the 32-bit case on any host.
+func boundedMul[T ~int | ~int32 | ~int64](n, x, lim T) (T, bool) {
+	if x != 0 && n > lim/x {
+		return 0, false
+	}
+	return n * x, true
 }
 
 func (c *compiler) dnIdent(id *syntax.Ident, s *sym) (*ex, error) {

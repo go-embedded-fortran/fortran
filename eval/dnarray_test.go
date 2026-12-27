@@ -85,7 +85,8 @@ func TestDerivedArrayRankNGuards(t *testing.T) {
 		"keyword first":  {[]syntax.Arg{{Keyword: "i", Value: one.Value}, one}, "not an expression"},
 		"no value first": {[]syntax.Arg{{}, one}, "not an expression"},
 	} {
-		if _, err := c.dnElement(&syntax.Index{Args: c2.args}, id, own); err == nil || !strings.Contains(err.Error(), c2.want) {
+		err := guarded(t, name, func() error { _, err := c.dnElement(&syntax.Index{Args: c2.args}, id, own); return err })
+		if err == nil || !strings.Contains(err.Error(), c2.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -93,8 +94,54 @@ func TestDerivedArrayRankNGuards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.dnComponent(&syntax.Component{Name: syntax.Ident{Name: "zz"}}, x); err == nil || !strings.Contains(err.Error(), "has no component zz") {
+	err = guarded(t, "unknown component", func() error {
+		_, err := c.dnComponent(&syntax.Component{Name: syntax.Ident{Name: "zz"}}, x)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "has no component zz") {
 		t.Errorf("an unknown component: %v", err)
+	}
+}
+
+// guarded runs fn and turns a panic into a test failure that names the guard:
+// the compiler of these tests has no analyser information, so an input that
+// gets past a missing guard crashes further on, and the failure must be an
+// assertion about the guard, not a crash.
+func guarded(t *testing.T, name string, fn func() error) (err error) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("%s: the guard is missing, the input went on and crashed: %v", name, r)
+			err = nil
+		}
+	}()
+	return fn()
+}
+
+// TestBoundedMul pins the order of boundedMul on a 32-bit integer, where the
+// product of two extents below 2^24 wraps: 4097*2^23 = 2^35+2^23 wraps to 2^23,
+// below the limit 2^24, and 4096*2^23 wraps to 0. Both must be refused.
+func TestBoundedMul(t *testing.T) {
+	const lim = int32(MaxArrayElems / 16)
+	for _, c := range []struct {
+		n, x, want int32
+		ok         bool
+	}{
+		{4097, 8388608, 0, false},
+		{4096, 8388608, 0, false},
+		{4096, 4096, 1 << 24, true},
+		{4097, 4096, 0, false},
+		{0, 8388607, 0, true},
+		{8388607, 0, 0, true},
+		{1, lim, lim, true},
+		{2, lim, 0, false},
+	} {
+		if got, ok := boundedMul(c.n, c.x, lim); got != c.want || ok != c.ok {
+			t.Errorf("boundedMul(%d, %d, %d) = %d, %v, want %d, %v", c.n, c.x, lim, got, ok, c.want, c.ok)
+		}
+	}
+	if _, ok := boundedMul(int64(1<<40), int64(1<<40), int64(1<<62)); ok {
+		t.Error("boundedMul on int64: 2^80 is accepted")
 	}
 }
 
