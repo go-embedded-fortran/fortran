@@ -101,7 +101,17 @@ func diffRunRate(w io.Writer, oldM, newM map[string]string) []string {
 	return left
 }
 
-func runRateDiffCmd() *cobra.Command {
+// readSide reads one side and refuses an empty one: a side that read nothing
+// is not a result.
+func readSide(name string) (map[string]string, error) {
+	m, err := readRunRate(name)
+	if err == nil && len(m) == 0 {
+		return nil, fmt.Errorf("%s: no file read: an empty side is not a result", name)
+	}
+	return m, err
+}
+
+func runRateDiffCmd()*cobra.Command {
 	return &cobra.Command{
 		Use:   "run-rate-diff OLD.tsv NEW.tsv",
 		Short: "compare two run-rate --out files by file name: one block per class transition; exit 1 if a file left identical, 2 on a read or parse error",
@@ -125,22 +135,18 @@ file:line).`,
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var ms [2]map[string]string
-			for i, a := range args {
-				m, err := readRunRate(a)
-				if err == nil && len(m) == 0 {
-					err = fmt.Errorf("%s: no file read: an empty side is not a result", a)
+			oldM, err := readSide(args[0])
+			if err == nil {
+				var newM map[string]string
+				if newM, err = readSide(args[1]); err == nil {
+					if left := diffRunRate(cmd.OutOrStdout(), oldM, newM); len(left) > 0 {
+						return exitCode(1)
+					}
+					return nil
 				}
-				if err != nil {
-					fmt.Fprintln(cmd.ErrOrStderr(), "foracle run-rate-diff:", err)
-					return exitCode(2)
-				}
-				ms[i] = m
 			}
-			if left := diffRunRate(cmd.OutOrStdout(), ms[0], ms[1]); len(left) > 0 {
-				return exitCode(1)
-			}
-			return nil
+			fmt.Fprintln(cmd.ErrOrStderr(), "foracle run-rate-diff:", err)
+			return exitCode(2)
 		},
 	}
 }
