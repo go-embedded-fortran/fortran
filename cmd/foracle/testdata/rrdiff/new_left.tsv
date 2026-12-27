@@ -1,0 +1,6 @@
+a.f90	identical	ok
+b.f90	refused-by-us	not supported
+c.f90	differs	stdout
+d.f90	differs	stdout
+e.f90	skipped	fixed form
+gone.f90	refused-by-us	x
