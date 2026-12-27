@@ -113,8 +113,11 @@ func readSide(name string) (map[string]string, error) {
 
 func runRateDiffCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "run-rate-diff OLD.tsv NEW.tsv",
-		Short: "compare two run-rate --out files by file name: one block per class transition; exit 1 if a file left identical, 2 on a read or parse error",
+		Use: "run-rate-diff OLD.tsv NEW.tsv",
+		// The command prints its own message; the exit status is carried by
+		// exitCode, which cobra would otherwise echo as "Error: exit status N".
+		SilenceErrors: true,
+		Short:         "compare two run-rate --out files by file name: one block per class transition; exit 1 if a file left identical, 2 on a read or parse error",
 		Long: `Compares two files written by "run-rate --out". Files are keyed by path, not
 by position. Prints "read N and M files", then one block per (old class ->
 new class) transition with the sorted files, ordered by transition name, then

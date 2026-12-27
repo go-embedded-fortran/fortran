@@ -54,6 +54,9 @@ func TestRunRateDiff(t *testing.T) {
 					t.Errorf("stdout lacks %q:\n%s", w, out)
 				}
 			}
+			if strings.Contains(errs, "Error:") {
+				t.Errorf("stderr carries cobra's echo of the exit status:\n%s", errs)
+			}
 			for _, w := range tc.err {
 				if !strings.Contains(errs, w) {
 					t.Errorf("stderr lacks %q:\n%s", w, errs)
@@ -111,6 +114,9 @@ func TestRunRateDiffArgs(t *testing.T) {
 		}
 		if !strings.Contains(errs, "foracle run-rate-diff:") {
 			t.Errorf("%v: stderr lacks the message: %q", args, errs)
+		}
+		if strings.Contains(errs, "Error:") {
+			t.Errorf("%v: stderr carries cobra's echo of the exit status: %q", args, errs)
 		}
 	}
 }
