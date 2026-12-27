@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: 1.27.4
+          go-version: 1.27.5
       - run: go version
       - run: go vet ./...
       - name: gofmt
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: 1.27.4
+          go-version: 1.27.5
       - run: go -C "${{ github.workspace }}/tools/govulncheck" install golang.org/x/vuln/cmd/govulncheck
       - run: "$(go env GOPATH)/bin/govulncheck ./..."
 
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: 1.27.4
+          go-version: 1.27.5
       - run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 60s ${{ matrix.pkg }}
 
   # The live oracle: gfortran 15.2.0 run natively. Every skipped-without-
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: 1.27.4
+          go-version: 1.27.5
       # Outside the checkout, and without '..' (actions/cache refuses them).
       - name: Toolchain location
         run: echo "FORACLE_HOME=$HOME/foracle-home" >> "$GITHUB_ENV"
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: 1.27.4
+          go-version: 1.27.5
       - name: Locations
         run: |
           echo "FORACLE_HOME=$HOME/foracle-home" >> "$GITHUB_ENV"
@@ -181,7 +181,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: 1.27.4
+          go-version: 1.27.5
       - name: Toolchain location
         run: echo "FORACLE_HOME=$HOME/foracle-home" >> "$GITHUB_ENV"
       - name: Toolchain cache
