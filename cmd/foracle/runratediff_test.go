@@ -54,6 +54,9 @@ func TestRunRateDiff(t *testing.T) {
 					t.Errorf("stdout lacks %q:\n%s", w, out)
 				}
 			}
+			if strings.Contains(errs, "Error:") {
+				t.Errorf("stderr carries cobra's echo of the exit status:\n%s", errs)
+			}
 			for _, w := range tc.err {
 				if !strings.Contains(errs, w) {
 					t.Errorf("stderr lacks %q:\n%s", w, errs)
@@ -104,13 +107,16 @@ func TestRunRateDiffOrder(t *testing.T) {
 }
 
 func TestRunRateDiffArgs(t *testing.T) {
-	for _, args := range [][]string{{"run-rate-diff", "testdata/rrdiff/old.tsv", "testdata/rrdiff/new_ok.tsv", "testdata/rrdiff/new_ok.tsv"}, {"run-rate-diff", "one.tsv"}, {"run-rate-diff"}} {
+	for _, args := range [][]string{{"run-rate-diff", "testdata/rrdiff/old.tsv", "testdata/rrdiff/new_ok.tsv", "testdata/rrdiff/new_ok.tsv"}, {"run-rate-diff", "one.tsv"}, {"run-rate-diff"}, {"run-rate-diff", "--bogus", "testdata/rrdiff/old.tsv", "testdata/rrdiff/new_ok.tsv"}} {
 		_, errs, err := exec(t, args...)
 		if e, ok := err.(exitCode); !ok || e != 2 {
 			t.Fatalf("%v: err = %v, want exit 2", args, err)
 		}
 		if !strings.Contains(errs, "foracle run-rate-diff:") {
 			t.Errorf("%v: stderr lacks the message: %q", args, errs)
+		}
+		if strings.Contains(errs, "Error:") {
+			t.Errorf("%v: stderr carries cobra's echo of the exit status: %q", args, errs)
 		}
 	}
 }
