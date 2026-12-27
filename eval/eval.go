@@ -670,6 +670,11 @@ func (c *compiler) stmt(s syntax.Stmt, out *[]stmtFn) error {
 // integer slot), real(4) and real(8) scalars (both held as float64, the first
 // rounded to single precision after each operation) and real(8) arrays.
 func (c *compiler) kindOf(at syntax.Node, t sema.Type, rank int) (kind, error) {
+	if t.Basic == sema.Derived && t.Der != nil && rank > 1 && rank <= MaxRank {
+		// a local array of derived type of rank 2 to 7 (dnarray.go); rank 8 or
+		// more still reaches the refusal of the switch below
+		return kDN, nil
+	}
 	var k kind
 	switch {
 	case t.Basic == sema.Integer && (t.Kind == 1 || t.Kind == 2 || t.Kind == 4 || t.Kind == 8):
@@ -692,8 +697,6 @@ func (c *compiler) kindOf(at syntax.Node, t sema.Type, rank int) (kind, error) {
 		return kD, nil
 	case t.Basic == sema.Derived && t.Der != nil && rank == 1:
 		return kDA, nil
-	case t.Basic == sema.Derived && t.Der != nil && rank > 1 && rank <= MaxRank:
-		return kDN, nil
 	case t.Basic == sema.Real:
 		return 0, c.errf(at, "real(%d) is not supported: only real(4) and real(8)", t.Kind)
 	default:

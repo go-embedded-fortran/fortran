@@ -466,7 +466,7 @@ func (c *compiler) declD(ss *sema.Symbol, e syntax.Node, s *sym, init syntax.Exp
 		return c.declDN(ss, e, s, init)
 	}
 	if ss.Rank != 1 || len(ss.Dims) != 1 {
-		return c.errf(e, "only fixed-size arrays of derived type are supported yet")
+		return c.errf(e, "only fixed-size rank-1 arrays of derived type are supported yet")
 	}
 	dm := ss.Dims[0]
 	if !dm.HiKnown || dm.Deferred || dm.Assumed || init != nil {
